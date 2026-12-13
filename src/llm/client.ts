@@ -3,6 +3,7 @@ import OpenAI from "openai";
 import type { ZodType } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { logger } from "../utils/logger.js";
+export { isAuthenticationError } from "../utils/errors.js";
 
 type Provider = "anthropic" | "openai";
 

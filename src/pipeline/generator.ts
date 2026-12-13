@@ -29,6 +29,8 @@ export interface GenerateOptions {
   dataDir: string;
   outputDir: string;
   useLlmThemes?: boolean;
+  maxAgeHours?: number;
+  now?: Date;
 }
 
 export interface GenerateResult {
@@ -49,6 +51,38 @@ export class MissingAggregatedDataError extends Error {
   }
 }
 
+export class StaleAggregatedDataError extends Error {
+  readonly repo: string;
+  readonly clustersPath: string;
+  readonly generatedAt: string;
+
+  constructor(repo: string, clustersPath: string, generatedAt: string, maxAgeHours: number) {
+    super(
+      `Aggregated data at ${clustersPath} is stale (generated_at=${generatedAt}, maxAgeHours=${maxAgeHours}). Refusing to overwrite reports with stale data.`
+    );
+    this.name = "StaleAggregatedDataError";
+    this.repo = repo;
+    this.clustersPath = clustersPath;
+    this.generatedAt = generatedAt;
+  }
+}
+
+function isFreshAggregation(
+  aggregation: RepoAggregation,
+  maxAgeHours: number | undefined,
+  now: Date
+): boolean {
+  if (maxAgeHours === undefined) {
+    return true;
+  }
+  const generatedMs = Date.parse(aggregation.generated_at);
+  if (!Number.isFinite(generatedMs)) {
+    return false;
+  }
+  const ageMs = now.getTime() - generatedMs;
+  return ageMs <= maxAgeHours * 3600_000 && ageMs >= -3600_000;
+}
+
 export async function writeCrossProductSummary(
   configs: RepoConfig[],
   dataDir: string,
@@ -61,7 +95,11 @@ export async function writeCrossProductSummary(
         resolve(dataDir, "aggregated", repoSlug(config.repo), "clusters.json")
       );
 
-      return aggregation ? { config, aggregation } : null;
+      if (!aggregation || aggregation.clusters.length === 0) {
+        return null;
+      }
+
+      return { config, aggregation };
     })
     .filter(
       (value): value is { config: RepoConfig; aggregation: RepoAggregation } =>
@@ -82,7 +120,7 @@ export async function writeCrossProductSummary(
 export async function generateReports(
   options: GenerateOptions
 ): Promise<GenerateResult> {
-  const { repo, repoConfig, repoConfigs, dataDir, outputDir } = options;
+  const { repo, repoConfig, repoConfigs, dataDir, outputDir, maxAgeHours } = options;
 
   const slug = repoSlug(repo);
   const clustersPath = resolve(dataDir, "aggregated", slug, "clusters.json");
@@ -92,8 +130,12 @@ export async function generateReports(
     throw new MissingAggregatedDataError(repo, clustersPath);
   }
 
-  const week = getWeekString();
-  const now = new Date();
+  const now = options.now ?? new Date();
+  if (maxAgeHours !== undefined && !isFreshAggregation(aggregation, maxAgeHours, now)) {
+    throw new StaleAggregatedDataError(repo, clustersPath, aggregation.generated_at, maxAgeHours);
+  }
+
+  const week = getWeekString(now);
 
   const byDemand = [...aggregation.clusters].sort(
     (a, b) => b.demand_score - a.demand_score
@@ -129,7 +171,12 @@ export async function generateReports(
     now
   );
 
-  await writeCrossProductSummary(repoConfigs, dataDir, outputDir, options.useLlmThemes ?? false);
+  await writeCrossProductSummary(
+    repoConfigs,
+    dataDir,
+    outputDir,
+    options.useLlmThemes ?? false
+  );
 
   return {
     repo,

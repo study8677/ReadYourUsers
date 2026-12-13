@@ -20,6 +20,8 @@ export async function runCommand(
 ): Promise<void> {
   const configs = loadRepoConfigs(options.config);
   const repos = repo ? [repo] : configs.map((c) => c.repo);
+  let succeededRepos = 0;
+  let failedRepos = 0;
 
   for (const r of repos) {
     const config = configs.find((c) => c.repo === r);
@@ -57,6 +59,16 @@ export async function runCommand(
       logger.info(
         `Analyzed ${analyzeResult.totalAnalyzed} issues (${analyzeResult.newAnalyses} new, ${analyzeResult.errors} errors)`
       );
+      if (analyzeResult.authErrors > 0) {
+        throw new Error(
+          `LLM authentication failed (${analyzeResult.authErrors} auth errors) for ${r}`
+        );
+      }
+      if (analyzeResult.attempted > 0 && analyzeResult.newAnalyses === 0 && analyzeResult.errors > 0) {
+        throw new Error(
+          `All ${analyzeResult.errors} new issue analyses failed for ${r}; aborting before aggregation/reporting`
+        );
+      }
       if (analyzeResult.errors > 0 && analyzeResult.errors > analyzeResult.newAnalyses) {
         logger.warn(
           `More errors than successes during analysis — results may be incomplete`
@@ -73,6 +85,9 @@ export async function runCommand(
       logger.info(
         `Generated ${aggregation.clusters.length} clusters from ${aggregation.total_issues_included} issues`
       );
+      if (aggregation.clusters.length === 0) {
+        throw new Error(`Aggregation produced 0 clusters for ${r}`);
+      }
 
       // Step 4: Generate
       logger.info(`\n[${repoIndex}/${repoTotal}] Step 4/4: Generating reports...`);
@@ -86,12 +101,21 @@ export async function runCommand(
       });
       logger.info(`Report: ${genResult.reportPath}`);
 
+      succeededRepos += 1;
       logger.info(`\n✓ [${repoIndex}/${repoTotal}] Pipeline complete for ${r}\n`);
     } catch (error) {
+      failedRepos += 1;
       logger.error(`Pipeline failed for ${r}`, {
         error: error instanceof Error ? error.message : String(error),
       });
       process.exitCode = 1;
     }
+  }
+
+  if (succeededRepos === 0 || (repo && failedRepos > 0)) {
+    logger.error(
+      `Pipeline completed with zero usable repository outputs (${failedRepos} failed).`
+    );
+    process.exitCode = 1;
   }
 }

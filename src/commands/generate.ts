@@ -1,5 +1,9 @@
 import { loadRepoConfigs } from "../config/repos.js";
-import { generateReports, MissingAggregatedDataError } from "../pipeline/generator.js";
+import {
+  generateReports,
+  MissingAggregatedDataError,
+  StaleAggregatedDataError,
+} from "../pipeline/generator.js";
 import { logger } from "../utils/logger.js";
 
 interface GenerateCommandOptions {
@@ -7,6 +11,7 @@ interface GenerateCommandOptions {
   dataDir: string;
   outputDir: string;
   llmThemes?: boolean;
+  maxAgeHours?: number;
 }
 
 export async function generateCommand(
@@ -15,6 +20,7 @@ export async function generateCommand(
 ): Promise<void> {
   const configs = loadRepoConfigs(options.config);
   const repos = repo ? [repo] : configs.map((c) => c.repo);
+  let generatedCount = 0;
 
   for (const r of repos) {
     const config = configs.find((c) => c.repo === r);
@@ -31,13 +37,19 @@ export async function generateCommand(
         dataDir: options.dataDir,
         outputDir: options.outputDir,
         useLlmThemes: options.llmThemes,
+        maxAgeHours: options.maxAgeHours,
       });
+      generatedCount += 1;
       logger.info(`✓ ${r}: Report at ${result.reportPath}`, {
         readmeUpdated: result.readmeUpdated,
       });
     } catch (error) {
-      if (!repo && error instanceof MissingAggregatedDataError) {
-        logger.warn(`Skipping ${r}: aggregated data is missing`, {
+      if (
+        !repo &&
+        (error instanceof MissingAggregatedDataError ||
+          error instanceof StaleAggregatedDataError)
+      ) {
+        logger.warn(`Skipping ${r}: aggregated data is missing or stale`, {
           error: error.message,
         });
         continue;
@@ -48,5 +60,12 @@ export async function generateCommand(
       });
       process.exitCode = 1;
     }
+  }
+
+  if (generatedCount === 0) {
+    logger.error(
+      "Report generation produced zero reports (all aggregated inputs were missing, empty, or stale)."
+    );
+    process.exitCode = 1;
   }
 }

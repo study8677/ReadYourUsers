@@ -40,7 +40,6 @@ jobs:
 
       - name: Run pipeline
         if: ${{ github.event.inputs.deploy_only != 'true' }}
-        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.READYOURUSERS_GITHUB_TOKEN }}
           READYOURUSERS_GITHUB_TOKEN: ${{ secrets.READYOURUSERS_GITHUB_TOKEN }}
@@ -52,12 +51,19 @@ jobs:
           ANALYSIS_MODEL: ${{ vars.ANALYSIS_MODEL || 'gpt-5.6-sol' }}
           AGGREGATION_MODEL: ${{ vars.AGGREGATION_MODEL || 'gpt-5.6-sol' }}
         run: |
+          set -euo pipefail
+
           ARGS="${{ github.event.inputs.repo }}"
           MAX_PAGES_INPUT="${{ github.event.inputs.max_pages }}"
           MAX_PAGES_DEFAULT="${{ vars.DEFAULT_FETCH_MAX_PAGES || '1' }}"
           MAX_PAGES="$MAX_PAGES_INPUT"
           if [ -z "$MAX_PAGES" ]; then
             MAX_PAGES="$MAX_PAGES_DEFAULT"
+          fi
+
+          if [ -z "${OPENAI_API_KEY:-}" ]; then
+            echo "::error::OPENAI_API_KEY secret is missing or empty."
+            exit 1
           fi
 
           node -e '
@@ -75,19 +81,35 @@ jobs:
           '
 
           if [ -n "$MAX_PAGES" ]; then
-            # Fetch may have partial failures (e.g. empty public issue lists) — continue to analyze
-            npx tsx src/cli.ts fetch $ARGS --max-pages "$MAX_PAGES" --parallel 5 --verbose || true
+            npx tsx src/cli.ts fetch $ARGS --max-pages "$MAX_PAGES" --parallel 5 --verbose
             npx tsx src/cli.ts analyze $ARGS --parallel 5 --verbose
             npx tsx src/cli.ts aggregate $ARGS --parallel 5 --verbose
-            npx tsx src/cli.ts generate $ARGS --verbose
+            npx tsx src/cli.ts generate $ARGS --max-age-hours 24 --verbose
           else
             npx tsx src/cli.ts run $ARGS --verbose
           fi
 
+      - name: Verify fresh report artifacts
+        if: ${{ github.event.inputs.deploy_only != 'true' }}
+        run: npx tsx src/cli.ts verify --max-age-hours 24 --require-archive
+
+      - name: Verify committed report artifacts (deploy_only)
+        if: ${{ github.event.inputs.deploy_only == 'true' }}
+        run: npx tsx src/cli.ts verify
+
       - name: Build Pages site
         run: npm run site:build
 
+      - name: Verify built site artifacts
+        run: |
+          if [ "${{ github.event.inputs.deploy_only }}" != "true" ]; then
+            npx tsx src/cli.ts verify --site-dir ./site --max-age-hours 24 --require-archive
+          else
+            npx tsx src/cli.ts verify --site-dir ./site
+          fi
+
       - name: Commit reports
+        if: ${{ github.event.inputs.deploy_only != 'true' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"

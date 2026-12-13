@@ -11,6 +11,7 @@ import { readJSON, writeJSON } from "../utils/cache.js";
 import { repoSlug } from "../config/repos.js";
 import { ANALYSIS_MODEL } from "../config/constants.js";
 import { mapWithConcurrency } from "../utils/concurrency.js";
+import { isAuthenticationError } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
 
 export interface AnalyzeOptions {
@@ -29,6 +30,8 @@ export interface AnalyzeResult {
   newAnalyses: number;
   skipped: number;
   errors: number;
+  attempted: number;
+  authErrors: number;
 }
 
 export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeResult> {
@@ -93,10 +96,13 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
       newAnalyses: 0,
       skipped: issues.length,
       errors: 0,
+      attempted: 0,
+      authErrors: 0,
     };
   }
 
   let errorCount = 0;
+  let authErrorCount = 0;
   let newCount = 0;
   let completedCount = 0;
   const progressInterval = Math.max(1, Math.floor(toAnalyze.length / 20)); // Log every ~5%
@@ -143,6 +149,9 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
         return analysis;
       } catch (error) {
         errorCount++;
+        if (isAuthenticationError(error)) {
+          authErrorCount++;
+        }
         logger.error(`Failed to analyze issue #${issue.number}`, {
           error: error instanceof Error ? error.message : String(error),
         });
@@ -183,7 +192,11 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
     issue_versions: issueVersions,
   };
 
-  writeJSON(cachePath, updatedCache);
+  if (newCount === 0 && errorCount > 0 && existingMap.size === 0) {
+    logger.warn(`Skipping cache write for ${repo}: all ${errorCount} analyses failed and no prior cache exists`);
+  } else {
+    writeJSON(cachePath, updatedCache);
+  }
 
   logger.info(`Analysis complete for ${repo}`, {
     total: updatedCache.analyses.length,
@@ -211,5 +224,7 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
     newAnalyses: newCount,
     skipped: issues.length - toAnalyze.length,
     errors: errorCount,
+    attempted: toAnalyze.length,
+    authErrors: authErrorCount,
   };
 }

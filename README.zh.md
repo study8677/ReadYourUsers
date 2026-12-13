@@ -14,6 +14,8 @@ ReadYourUsers 是一个 TypeScript 工作流和公开的多产品观测站，用
 
 **链接：** [在线网页](https://study8677.github.io/ReadYourUsers/) · [对比页](https://study8677.github.io/ReadYourUsers/zh/compare/index.html) · [English](https://study8677.github.io/ReadYourUsers/en/index.html) · [中文](https://study8677.github.io/ReadYourUsers/zh/index.html) · [English README](README.md)
 
+> **自动化状态（已暂停）：** 每周定时更新工作流（`.github/workflows/weekly-report.yml`）当前处于 **暂停状态**（`disabled_inactivity`），正在等待刷新并确认模型凭据与接口变量（`OPENAI_API_KEY` 与 `OPENAI_BASE_URL` / `ANALYSIS_MODEL` / `AGGREGATION_MODEL`）。下方展示的最新已发布报告快照日期为 **2026-08-24（`2026-W35`）**（底层跨产品聚合数据集最后更新于 **2026-04-06 / `2026-W15`**）。仓库已启用失败阻断校验（`ryu verify`），当遇到 HTTP 401 鉴权失败、空结果或过期产物时将直接阻断提交与 Pages 部署，以保留最后一次有效报告。
+
 <!-- READYOURUSERS:START -->
 
 ## 实时快照 — 科技爱好者周刊

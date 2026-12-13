@@ -7,6 +7,7 @@ import { analyzeCommand } from "./commands/analyze.js";
 import { aggregateCommand } from "./commands/aggregate.js";
 import { generateCommand } from "./commands/generate.js";
 import { runCommand } from "./commands/run.js";
+import { verifyCommand } from "./commands/verify.js";
 
 const program = new Command();
 
@@ -67,7 +68,19 @@ program
   .option("--data-dir <path>", "Data directory", "./data")
   .option("--output-dir <path>", "Reports output directory", "./reports")
   .option("--llm-themes", "Use LLM-based semantic theme matching across products")
+  .option("--max-age-hours <n>", "Reject aggregated inputs older than N hours", parseFloat)
   .action(generateCommand);
+
+program
+  .command("verify")
+  .description("Verify generated reports and site artifacts are non-empty and fresh")
+  .option("--output-dir <path>", "Reports output directory", "./reports")
+  .option("--site-dir <path>", "Built Pages site directory to validate")
+  .option("--max-age-hours <n>", "Require reports and cross-product summary to be within N hours", parseFloat)
+  .option("--require-archive", "Require non-empty archive reports for the current week")
+  .option("--expected-week <week>", "Expected archive week string (e.g. 2026-W50)")
+  .option("--no-check-readme", "Skip README snapshot check")
+  .action(verifyCommand);
 
 program
   .command("run")

@@ -14,6 +14,8 @@ ReadYourUsers is a TypeScript workflow and public multi-product observatory for 
 
 **Links:** [Live site](https://study8677.github.io/ReadYourUsers/) · [Compare](https://study8677.github.io/ReadYourUsers/en/compare/index.html) · [English site](https://study8677.github.io/ReadYourUsers/en/index.html) · [中文站点](https://study8677.github.io/ReadYourUsers/zh/index.html) · [中文版 README](README.zh.md)
 
+> **Automation status (Paused):** The weekly GitHub Actions schedule (`.github/workflows/weekly-report.yml`) is currently **paused** (`disabled_inactivity`) awaiting LLM credential and endpoint variable refresh/confirmation (`OPENAI_API_KEY` + `OPENAI_BASE_URL` / `ANALYSIS_MODEL` / `AGGREGATION_MODEL`). The latest published snapshot below is from **2026-08-24 (`2026-W35`)** (underlying cross-product aggregated dataset last updated **2026-04-06 / `2026-W15`**). Failure-blocking verification (`ryu verify`) is active so HTTP 401 errors, empty outputs, or stale artifacts fail the workflow and block deployment rather than overwriting valid reports.
+
 <!-- READYOURUSERS:START -->
 
 ## Live snapshot — 科技爱好者周刊

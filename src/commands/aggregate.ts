@@ -27,6 +27,16 @@ export async function aggregateCommand(
     return true;
   });
 
+  if (validRepos.length === 0) {
+    logger.error("No valid repositories configured to aggregate.");
+    process.exitCode = 1;
+    return;
+  }
+
+  let succeededRepos = 0;
+  let failedRepos = 0;
+  let totalClusters = 0;
+
   await mapWithConcurrency(validRepos, options.parallel, async (r, index) => {
     const config = configs.find((c) => c.repo === r)!;
     try {
@@ -39,13 +49,31 @@ export async function aggregateCommand(
         model: options.model,
         useLlmMerge: options.llmMerge,
       });
+      if (result.clusters.length > 0) {
+        succeededRepos += 1;
+        totalClusters += result.clusters.length;
+      } else {
+        logger.warn(`Aggregation produced 0 clusters for ${r}`);
+      }
       logger.info(
         `✓ [${index + 1}/${validRepos.length}] ${r}: ${result.clusters.length} clusters from ${result.total_issues_included} issues`
       );
     } catch (error) {
+      failedRepos += 1;
       logger.error(`Failed to aggregate ${r}`, {
         error: error instanceof Error ? error.message : String(error),
       });
     }
   });
+
+  if (
+    (repo && failedRepos > 0) ||
+    (failedRepos > 0 && succeededRepos === 0) ||
+    totalClusters === 0
+  ) {
+    logger.error(
+      `Aggregation produced no usable clusters (${failedRepos}/${validRepos.length} failed, ${totalClusters} total clusters).`
+    );
+    process.exitCode = 1;
+  }
 }
