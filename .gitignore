@@ -10,3 +10,4 @@ data/analyzed/
 # Keep aggregated data and reports
 !data/aggregated/
 !reports/
+/.preview/

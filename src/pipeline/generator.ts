@@ -87,7 +87,9 @@ export async function writeCrossProductSummary(
   configs: RepoConfig[],
   dataDir: string,
   outputDir: string,
-  useLlmThemes: boolean = false
+  useLlmThemes: boolean = false,
+  maxAgeHours?: number,
+  now = new Date()
 ): Promise<CrossProductSummary | null> {
   const inputs = configs
     .map((config) => {
@@ -95,7 +97,7 @@ export async function writeCrossProductSummary(
         resolve(dataDir, "aggregated", repoSlug(config.repo), "clusters.json")
       );
 
-      if (!aggregation || aggregation.clusters.length === 0) {
+      if (!aggregation || !aggregation.clusters.length || !isFreshAggregation(aggregation, maxAgeHours, now)) {
         return null;
       }
 
@@ -175,7 +177,9 @@ export async function generateReports(
     repoConfigs,
     dataDir,
     outputDir,
-    options.useLlmThemes ?? false
+    options.useLlmThemes ?? false,
+    maxAgeHours,
+    now
   );
 
   return {

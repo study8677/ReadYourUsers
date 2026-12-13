@@ -34,7 +34,7 @@ export const IssueAnalysisSchema = z.object({
   should_include: z
     .boolean()
     .describe(
-      "False if the issue is spam, off-topic, a pure support question with no generalizable need, or a pull request discussion"
+      "True for a bug report, feature request, or other actionable product need. Exclude spam and unsupported complaints."
     ),
 });
 

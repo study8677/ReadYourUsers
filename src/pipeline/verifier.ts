@@ -39,7 +39,7 @@ function isNonEmptyFile(filePath: string): boolean {
 }
 
 function extractGeneratedDate(markdown: string): string | null {
-  const match = markdown.match(/^\*\*Generated:\*\*\s*(\d{4}-\d{2}-\d{2})\b/m);
+  const match = markdown.match(/^\*\*(?:Generated|生成日期):\*\*\s*(\d{4}-\d{2}-\d{2})\b/m);
   return match ? match[1] : null;
 }
 
@@ -129,6 +129,10 @@ export function verifyReports(options: VerifyOptions = {}): VerifyResult {
       let freshLatestReports = 0;
       let validProductsCount = 0;
       for (const product of summary.products) {
+        if (options.maxAgeHours !== undefined &&
+          !isTimestampFresh(product.generatedAt, options.maxAgeHours, now)) {
+          errors.push(`Product ${product.slug} has stale aggregation data`);
+        }
         const enPath = resolve(latestDir, `${product.slug}.md`);
         const zhPath = resolve(latestDir, `${product.slug}.zh.md`);
 
@@ -143,12 +147,19 @@ export function verifyReports(options: VerifyOptions = {}): VerifyResult {
               errors.push(`Missing '**Generated:** YYYY-MM-DD' header in ${enPath}`);
             } else if (isGeneratedDateFresh(genDate, options.maxAgeHours, now)) {
               freshLatestReports += 1;
+            } else {
+              errors.push(`Stale English report: ${enPath}`);
             }
           }
         }
 
         if (!isNonEmptyFile(zhPath)) {
           errors.push(`Missing or empty Chinese report: ${zhPath}`);
+        } else if (options.maxAgeHours !== undefined) {
+          const date = extractGeneratedDate(readFileSync(zhPath, "utf-8"));
+          if (!date || !isGeneratedDateFresh(date, options.maxAgeHours, now)) {
+            errors.push(`Stale or undated Chinese report: ${zhPath}`);
+          }
         }
 
         if (!product.totalClusters || product.totalClusters <= 0 || !product.topNeed) {

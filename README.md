@@ -14,7 +14,7 @@ ReadYourUsers is a TypeScript workflow and public multi-product observatory for 
 
 **Links:** [Live site](https://study8677.github.io/ReadYourUsers/) · [Compare](https://study8677.github.io/ReadYourUsers/en/compare/index.html) · [English site](https://study8677.github.io/ReadYourUsers/en/index.html) · [中文站点](https://study8677.github.io/ReadYourUsers/zh/index.html) · [中文版 README](README.zh.md)
 
-> **Automation status (Paused):** The weekly GitHub Actions schedule (`.github/workflows/weekly-report.yml`) is currently **paused** (`disabled_inactivity`) awaiting LLM credential and endpoint variable refresh/confirmation (`OPENAI_API_KEY` + `OPENAI_BASE_URL` / `ANALYSIS_MODEL` / `AGGREGATION_MODEL`). The latest published snapshot below is from **2026-08-24 (`2026-W35`)** (underlying cross-product aggregated dataset last updated **2026-04-06 / `2026-W15`**). Failure-blocking verification (`ryu verify`) is active so HTTP 401 errors, empty outputs, or stale artifacts fail the workflow and block deployment rather than overwriting valid reports.
+> Check [weekly runs](https://github.com/study8677/ReadYourUsers/actions/workflows/weekly-report.yml) for the publication status. The date on each product card comes from its underlying analysis.
 
 <!-- READYOURUSERS:START -->
 
@@ -64,7 +64,7 @@ ReadYourUsers turns that raw stream into a compact observatory you can scan in m
 
 - Node.js 18+
 - a GitHub token for reading public issues
-- an OpenRouter key (recommended) or another OpenAI-compatible / Anthropic LLM key
+- a TeamoRouter key or another OpenAI-compatible / Anthropic LLM key
 
 ### Install
 
@@ -73,30 +73,38 @@ npm install
 cp .env.example .env
 ```
 
-### Recommended OpenRouter defaults
+### Local preview
+
+Run `npm run local` with Ollama serving `qwen2.5:1.5b` and GitHub CLI signed in, or export a GitHub token. This uses the latest 20 issues from the first page for Claude Code and Codex within 30 days. Open `.preview/site/en/index.html`. The preview keeps its own data, reports and site and does not publish them.
+
+### TeamoRouter configuration
+
+In Actions, store `OPENAI_API_KEY` as a secret. Set the endpoint and models as variables. Existing variables override the workflow defaults. To allow paid fallback on capacity errors, explicitly set `OPENAI_FALLBACK_MODELS=gpt-6-luna`. Check availability and pricing for your key first. Authentication and billing errors stop publication.
 
 ```bash
 READYOURUSERS_GITHUB_TOKEN=your_github_token
 LLM_PROVIDER=openai
-OPENAI_API_KEY=your_openrouter_key
-OPENAI_BASE_URL=https://openrouter.ai/api/v1
-OPENROUTER_HTTP_REFERER=https://github.com/study8677/ReadYourUsers
-OPENROUTER_APP_TITLE=ReadYourUsers
-ANALYSIS_MODEL=qwen/qwen3.6-plus:free
-AGGREGATION_MODEL=qwen/qwen3.6-plus:free
+OPENAI_API_KEY=your_teamorouter_key
+OPENAI_BASE_URL=https://api.teamorouter.com/v1
+ANALYSIS_MODEL=gemini-4-hydrogen-free
+AGGREGATION_MODEL=gemini-4-hydrogen-free
 ```
 
 ### Build the full observatory
 
 ```bash
-npx tsx src/cli.ts run
+npx tsx src/cli.ts fetch --max-pages 1
+npx tsx src/cli.ts analyze --concurrency 2
+npx tsx src/cli.ts aggregate --min-cluster-size 1
+npx tsx src/cli.ts generate --max-age-hours 24
 npm run site:build
+npx tsx src/cli.ts verify --site-dir site --max-age-hours 24 --require-archive
 ```
 
 ### Drill into a single product
 
 ```bash
-npx tsx src/cli.ts run anthropics/claude-code
+npx tsx src/cli.ts run anthropics/claude-code --max-pages 1 --min-cluster-size 1
 ```
 
 ## How it works

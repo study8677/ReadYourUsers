@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import "dotenv/config";
+import { DEFAULT_SIMILARITY_THRESHOLD } from "./config/constants.js";
 import { Command } from "commander";
 import { setLogLevel } from "./utils/logger.js";
 import { fetchCommand } from "./commands/fetch.js";
@@ -53,7 +54,7 @@ program
   .argument("[repo]", "Repository in owner/repo format")
   .option("--config <path>", "Path to repos.json", "./config/repos.json")
   .option("--data-dir <path>", "Data directory", "./data")
-  .option("--similarity <n>", "Similarity threshold for clustering", parseFloat, 0.4)
+  .option("--similarity <n>", "Similarity threshold for clustering", parseFloat, DEFAULT_SIMILARITY_THRESHOLD)
   .option("--min-cluster-size <n>", "Minimum issues per cluster", parseInt, 2)
   .option("--model <name>", "Model for cluster summarization")
   .option("--llm-merge", "Use LLM to merge semantically similar clusters")
@@ -90,6 +91,8 @@ program
   .option("--data-dir <path>", "Data directory", "./data")
   .option("--output-dir <path>", "Reports output directory", "./reports")
   .option("--concurrency <n>", "Parallel analysis requests", parseInt, 5)
+  .option("--max-pages <n>", "Maximum GitHub pages per repository", parseInt)
+  .option("--min-cluster-size <n>", "Minimum issues per cluster", parseInt, 2)
   .option("--since-days <n>", "Analysis window in days", parseInt, 30)
   .option("--llm-themes", "Use LLM-based semantic theme matching across products")
   .action(runCommand);

@@ -17,10 +17,13 @@ import { repoSlug, type RepoConfig } from "../config/repos.js";
 import {
   AGGREGATION_MODEL,
   DEFAULT_MIN_CLUSTER_SIZE,
+  TREND_WINDOW_DAYS,
   DEFAULT_SIMILARITY_THRESHOLD,
 } from "../config/constants.js";
 import { textSimilarity } from "../utils/similarity.js";
 import { mapWithConcurrency } from "../utils/concurrency.js";
+import { isFatalModelError } from "../utils/errors.js";
+import type { RawIssue } from "../models/issue.js";
 import { logger } from "../utils/logger.js";
 
 export interface AggregateOptions {
@@ -31,6 +34,8 @@ export interface AggregateOptions {
   minClusterSize?: number;
   model?: string;
   useLlmMerge?: boolean;
+  since?: string;
+  limit?: number;
 }
 
 /** Create a deterministic cluster ID */
@@ -96,7 +101,8 @@ async function llmMergeClusters(
           useCache: false,
         });
         return { ...pair, shouldMerge: result.should_merge };
-      } catch {
+      } catch (error) {
+        if (isFatalModelError(error)) throw error;
         return { ...pair, shouldMerge: false };
       }
     }
@@ -162,9 +168,18 @@ export async function aggregateIssues(
     );
   }
 
-  const analyses = cache.analyses.filter((a) => a.should_include);
+  const now = new Date();
+  const since = options.since ?? new Date(now.getTime() - TREND_WINDOW_DAYS * 86400000).toISOString();
+  // Match the analyzed window and ignore outdated versions after partial failures.
+  const raw = readJSON<RawIssue[]>(resolve(dataDir, "raw", slug, "issues.json"));
+  const versions = raw && new Map(raw.filter(issue => issue.created_at >= since)
+    .slice(0, options.limit).map(issue => [issue.number, issue.updated_at]));
+  const current = cache.analyses.filter(a => a.created_at >= since &&
+    (!versions || (versions.has(a.issue_number) &&
+      versions.get(a.issue_number) === cache.issue_versions[a.issue_number])));
+  const analyses = current.filter(a => a.should_include);
   logger.info(`Aggregating ${analyses.length} issues for ${repo}`, {
-    total: cache.analyses.length,
+    total: current.length,
     included: analyses.length,
   });
 
@@ -196,25 +211,6 @@ export async function aggregateIssues(
     (c) => c.analyses.length >= minClusterSize
   );
 
-  // Also collect singleton issues into an "Other" bucket,
-  // but only if it won't dominate the results (≤ 30% of total).
-  const singletons = finalClusters.filter((c) => c.analyses.length < minClusterSize);
-  if (singletons.length > 0) {
-    const otherCluster: PreCluster = {
-      tag: "other",
-      needs: singletons.flatMap((s) => s.needs),
-      analyses: singletons.flatMap((s) => s.analyses),
-    };
-    const otherRatio = otherCluster.analyses.length / analyses.length;
-    if (otherCluster.analyses.length >= minClusterSize && otherRatio <= 0.3) {
-      significantClusters.push(otherCluster);
-    } else if (otherRatio > 0.3) {
-      logger.info(
-        `Skipping "other" bucket: ${otherCluster.analyses.length} singletons (${Math.round(otherRatio * 100)}% of total) — too large to be meaningful`
-      );
-    }
-  }
-
   logger.info(
     `${significantClusters.length} clusters above min-size (>=${minClusterSize})`
   );
@@ -226,8 +222,8 @@ export async function aggregateIssues(
   );
 
   // Step 3: Generate LLM summaries for each cluster
-  const now = new Date();
   const needClusters: NeedCluster[] = [];
+  const hasBaseline = current.some(a => Date.parse(a.created_at) <= now.getTime() - 14 * 86400000);
 
   for (let i = 0; i < significantClusters.length; i++) {
     const pc = significantClusters[i];
@@ -240,28 +236,36 @@ export async function aggregateIssues(
     let summary: string;
     let category: string;
 
-    try {
-      const summaryResult = await callStructured({
-        model,
-        systemPrompt: CLUSTER_SUMMARY_SYSTEM_PROMPT,
-        userPrompt: buildClusterSummaryPrompt(
-          pc.needs.slice(0, 15),
-          pc.analyses.slice(0, 5).map((a) => a.normalized_need)
-        ),
-        schema: ClusterSummarySchema,
-        schemaName: "cluster_summary",
-        useCache: false,
-      });
-      title = summaryResult.title;
-      summary = summaryResult.summary;
-      category = summaryResult.category;
-    } catch (error) {
-      logger.warn("Failed to generate cluster summary, using fallback", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      title = `Issues related to ${pc.tag}`;
-      summary = `${pc.analyses.length} issues: ${pc.needs.slice(0, 3).join("; ")}`;
-      category = pc.tag.charAt(0).toUpperCase() + pc.tag.slice(1);
+    if (pc.analyses.length === 1) {
+      // A single observation has no corroborating issue. Keep its own wording and count.
+      title = pc.needs[0];
+      summary = pc.analyses[0].user_intent;
+      category = pc.tag;
+    } else {
+      try {
+        const summaryResult = await callStructured({
+          model,
+          systemPrompt: CLUSTER_SUMMARY_SYSTEM_PROMPT,
+          userPrompt: buildClusterSummaryPrompt(
+            pc.needs.slice(0, 15),
+            pc.analyses.slice(0, 5).map((a) => a.normalized_need)
+          ),
+          schema: ClusterSummarySchema,
+          schemaName: "cluster_summary",
+          useCache: false,
+        });
+        title = summaryResult.title;
+        summary = summaryResult.summary;
+        category = summaryResult.category;
+      } catch (error) {
+        if (isFatalModelError(error)) throw error;
+        logger.warn("Failed to generate cluster summary, using fallback", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        title = pc.needs[0];
+        summary = `${pc.analyses.length} issues: ${pc.needs.slice(0, 3).join("; ")}`;
+        category = pc.tag.charAt(0).toUpperCase() + pc.tag.slice(1);
+      }
     }
 
     const demandScore = computeDemandScore({
@@ -271,7 +275,8 @@ export async function aggregateIssues(
       globalMaxEngagement,
     });
 
-    const risingScore = computeRisingScore(pc.analyses, now);
+    // A first-page sample with no previous-week coverage cannot establish growth.
+    const risingScore = hasBaseline ? computeRisingScore(pc.analyses, now) : 0;
 
     const openCount = pc.analyses.filter((a) => a.state === "open").length;
     const closedCount = pc.analyses.filter((a) => a.state === "closed").length;
@@ -317,15 +322,15 @@ export async function aggregateIssues(
     repo,
     display_name: repoConfig.display_name,
     generated_at: now.toISOString(),
-    window_start: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+    window_start: since,
     window_end: now.toISOString(),
-    total_issues_analyzed: cache.analyses.length,
+    total_issues_analyzed: current.length,
     total_issues_included: analyses.length,
     clusters: needClusters,
     category_breakdown: categoryBreakdown,
   };
 
-  writeJSON(outputPath, aggregation);
+  if (needClusters.length > 0) writeJSON(outputPath, aggregation);
 
   logger.info(`Aggregation complete for ${repo}`, {
     clusters: needClusters.length,

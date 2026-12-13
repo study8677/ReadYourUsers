@@ -18,7 +18,7 @@ function isNotModified(error: unknown): boolean {
 
 function createOctokit(): InstanceType<typeof ThrottledOctokit> {
   const token =
-    process.env.READYOURUSERS_GITHUB_TOKEN ?? process.env.GITHUB_TOKEN;
+    process.env.READYOURUSERS_GITHUB_TOKEN || process.env.GITHUB_TOKEN;
   if (!token) {
     throw new Error(
       "READYOURUSERS_GITHUB_TOKEN (or GITHUB_TOKEN) not set. Copy .env.example to .env and add your token."

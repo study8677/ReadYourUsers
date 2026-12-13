@@ -136,4 +136,20 @@ describe("aggregateIssues", () => {
     expect(output).not.toBeNull();
     expect(output?.repo).toBe("test/test");
   });
+
+  it("keeps distinct single observations separate and excludes outdated versions", async () => {
+    const analyses = ["修复登录", "添加暗色模式", "Outdated need"].map((normalized_need, i) =>
+      makeAnalysis({ issue_number: i + 1, normalized_need }));
+    writeJSON(resolve(dataDir, "analyzed", "test-test", "analyses.json"), {
+      repo: "test/test", analyses, issue_versions: { 1: "a", 2: "b", 3: "c" },
+    });
+    writeJSON(resolve(dataDir, "raw", "test-test", "issues.json"), analyses.map((a, i) => ({
+      number: a.issue_number, created_at: a.created_at, updated_at: ["a", "b", "changed"][i],
+    })));
+    const { aggregateIssues } = await import("../../src/pipeline/aggregator.js");
+    const result = await aggregateIssues({ repo: "test/test", repoConfig, dataDir, minClusterSize: 1 });
+    expect(result.total_issues_analyzed).toBe(2);
+    expect(result.clusters.map(c => c.title).sort()).toEqual(["修复登录", "添加暗色模式"].sort());
+    expect(result.clusters.every(c => c.volume === 1 && c.rising_score === 0)).toBe(true);
+  });
 });

@@ -155,6 +155,29 @@ describe("getOpenAIClient", () => {
     expect(callCount).toBe(1);
   });
 
+  it("uses only the configured backup for promotional quota exhaustion", async () => {
+    vi.stubEnv("OPENAI_BASE_URL", "https://api.teamorouter.com/v1");
+    vi.stubEnv("OPENAI_FALLBACK_MODELS", "gpt-6-luna");
+    await callStructuredWithMock({
+      expectedCreateCalls: 2,
+      createImplementation: async ({ model }) => {
+        if (model === "test-model") {
+          throw Object.assign(new Error("quota"), { status: 402, type: "free_request_quota_exhausted" });
+        }
+        expect(model).toBe("gpt-6-luna");
+        return { choices: [{ message: { content: '{"value":1}' } }] };
+      },
+    });
+  });
+
+  it.each([401, 402, 403])("never falls back on access or billing error %i", async status => {
+    vi.stubEnv("OPENAI_BASE_URL", "https://api.teamorouter.com/v1");
+    vi.stubEnv("OPENAI_FALLBACK_MODELS", "gpt-6-luna");
+    const create = vi.fn().mockRejectedValue(Object.assign(new Error("denied"), { status }));
+    await expect(callStructuredWithMock({ createImplementation: create })).rejects.toMatchObject({ status });
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
   it("disables reasoning for Teamo Router requests so content is returned", async () => {
     vi.stubEnv("OPENAI_BASE_URL", "https://router.teamolab.com/v1");
 

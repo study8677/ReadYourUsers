@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "tsx src/cli.ts",
+    "local": "tsx src/local.ts",
     "build": "tsc",
     "site:build": "tsx src/site/build.ts",
     "test": "vitest run",

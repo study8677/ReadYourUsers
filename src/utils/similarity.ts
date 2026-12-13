@@ -2,7 +2,7 @@
 function wordBigrams(text: string): Set<string> {
   const words = text
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, "")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .split(/\s+/)
     .filter(Boolean);
   const bigrams = new Set<string>();
@@ -16,7 +16,7 @@ function wordBigrams(text: string): Set<string> {
   return bigrams;
 }
 
-/** Jaccard similarity between two strings using word bigrams. Returns 0-1. */
+/** Sørensen–Dice similarity between two strings using word bigrams. Returns 0-1. */
 export function textSimilarity(a: string, b: string): number {
   const setA = wordBigrams(a);
   const setB = wordBigrams(b);
@@ -26,5 +26,5 @@ export function textSimilarity(a: string, b: string): number {
   for (const item of setA) {
     if (setB.has(item)) intersection++;
   }
-  return intersection / (setA.size + setB.size - intersection);
+  return (2 * intersection) / (setA.size + setB.size);
 }

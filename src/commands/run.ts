@@ -3,6 +3,7 @@ import { fetchIssues } from "../pipeline/fetcher.js";
 import { analyzeIssues } from "../pipeline/analyzer.js";
 import { aggregateIssues } from "../pipeline/aggregator.js";
 import { generateReports } from "../pipeline/generator.js";
+import { isFatalModelError } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
 
 interface RunCommandOptions {
@@ -11,6 +12,9 @@ interface RunCommandOptions {
   outputDir: string;
   concurrency: number;
   sinceDays: number;
+  maxPages?: number;
+  limit?: number;
+  minClusterSize?: number;
   llmThemes?: boolean;
 }
 
@@ -39,22 +43,25 @@ export async function runCommand(
     try {
       // Step 1: Fetch
       logger.info(`[${repoIndex}/${repoTotal}] Step 1/4: Fetching issues...`);
+      const sinceDate = new Date(Date.now() - options.sinceDays * 86400000).toISOString();
       const fetchResult = await fetchIssues({
         repo: r,
         dataDir: options.dataDir,
+        maxPages: options.maxPages,
+        since: sinceDate,
       });
       logger.info(
         `Fetched ${fetchResult.totalFetched} issues (${fetchResult.newIssues} new)`
       );
 
       // Step 2: Analyze (configurable window, default 30 days)
-      const sinceDate = new Date(Date.now() - options.sinceDays * 24 * 60 * 60 * 1000).toISOString();
       logger.info(`\n[${repoIndex}/${repoTotal}] Step 2/4: Analyzing issues (last ${options.sinceDays} days, since ${sinceDate.slice(0, 10)})...`);
       const analyzeResult = await analyzeIssues({
         repo: r,
         dataDir: options.dataDir,
         concurrency: options.concurrency,
         since: sinceDate,
+        limit: options.limit,
       });
       logger.info(
         `Analyzed ${analyzeResult.totalAnalyzed} issues (${analyzeResult.newAnalyses} new, ${analyzeResult.errors} errors)`
@@ -70,9 +77,7 @@ export async function runCommand(
         );
       }
       if (analyzeResult.errors > 0 && analyzeResult.errors > analyzeResult.newAnalyses) {
-        logger.warn(
-          `More errors than successes during analysis — results may be incomplete`
-        );
+        throw new Error("More than half of new analyses failed. Keeping previous reports.");
       }
 
       // Step 3: Aggregate
@@ -81,6 +86,9 @@ export async function runCommand(
         repo: r,
         repoConfig: config,
         dataDir: options.dataDir,
+        minClusterSize: options.minClusterSize,
+        since: sinceDate,
+        limit: options.limit,
       });
       logger.info(
         `Generated ${aggregation.clusters.length} clusters from ${aggregation.total_issues_included} issues`
@@ -98,6 +106,7 @@ export async function runCommand(
         dataDir: options.dataDir,
         outputDir: options.outputDir,
         useLlmThemes: options.llmThemes,
+        maxAgeHours: 24,
       });
       logger.info(`Report: ${genResult.reportPath}`);
 
@@ -109,6 +118,7 @@ export async function runCommand(
         error: error instanceof Error ? error.message : String(error),
       });
       process.exitCode = 1;
+      if (isFatalModelError(error)) break;
     }
   }
 

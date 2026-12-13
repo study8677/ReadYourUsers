@@ -17,3 +17,15 @@ export function isAuthenticationError(error: unknown): boolean {
     /unauthorized|invalid api key|bad credentials|authentication/i.test(message)
   );
 }
+
+/** Teamorouter uses 402 both for promotional quota and for billing. */
+export function isCapacityError(error: unknown): boolean {
+  return error instanceof Error && "type" in error &&
+    (error.type === "free_request_quota_exhausted" ||
+      error.type === "routing_strategy_resource_unavailable");
+}
+
+export function isFatalModelError(error: unknown): boolean {
+  return isAuthenticationError(error) || isCapacityError(error) ||
+    (typeof error === "object" && error !== null && "status" in error && error.status === 402);
+}

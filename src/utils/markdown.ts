@@ -81,11 +81,11 @@ export function generateRisingTable(clusters: NeedCluster[], limit = 5, lang: La
 }
 
 export function getWeekString(date: Date = new Date()): string {
-  const year = date.getFullYear();
-  const startOfYear = new Date(year, 0, 1);
-  const dayOfYear = Math.floor(
-    (date.getTime() - startOfYear.getTime()) / 86400000
-  );
-  const weekNumber = Math.ceil((dayOfYear + startOfYear.getDay() + 1) / 7);
-  return `${year}-W${String(weekNumber).padStart(2, "0")}`;
+  // ISO weeks start on Monday and belong to the year of their Thursday.
+  const thursday = new Date(date);
+  thursday.setUTCHours(0, 0, 0, 0);
+  thursday.setUTCDate(thursday.getUTCDate() + 4 - (thursday.getUTCDay() || 7));
+  const year = thursday.getUTCFullYear();
+  const week = 1 + Math.floor((thursday.getTime() - Date.UTC(year, 0, 1)) / 604800000);
+  return `${year}-W${String(week).padStart(2, "0")}`;
 }

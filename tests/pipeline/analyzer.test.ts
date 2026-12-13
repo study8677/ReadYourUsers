@@ -119,4 +119,34 @@ describe("analyzeIssues", () => {
     expect(result.skipped).toBe(1);
     expect(callSpy).toHaveBeenCalledTimes(0);
   });
+
+  it.each([401, 402, 403])("stops dispatching requests after HTTP %i", async status => {
+    writeJSON(resolve(dataDir, "raw", "test-test", "issues.json"),
+      Array.from({ length: 15 }, (_, number) => ({ ...mockIssues[0], number })));
+    const callStructured = vi.fn().mockRejectedValue(Object.assign(new Error("blocked"), { status }));
+    vi.doMock("../../src/llm/client.js", () => ({ callStructured }));
+    const { analyzeIssues } = await import("../../src/pipeline/analyzer.js");
+    await expect(analyzeIssues({ repo: "test/test", dataDir, concurrency: 1 }))
+      .rejects.toMatchObject({ status });
+    expect(callStructured).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps out-of-order batch results by issue number and rejects duplicates", async () => {
+    writeJSON(resolve(dataDir, "raw", "test-test", "issues.json"),
+      [mockIssues[0], { ...mockIssues[0], number: 2, updated_at: "2026-04-03T00:00:00Z" }]);
+    const one = { issue_number: 1, normalized_need: "Fix launch" };
+    const two = { issue_number: 2, normalized_need: "Fix auth" };
+    const callStructured = vi.fn().mockResolvedValueOnce({ results: [two, one] })
+      .mockResolvedValueOnce({ results: [two, two] });
+    vi.doMock("../../src/llm/client.js", () => ({ callStructured }));
+    const { analyzeIssues } = await import("../../src/pipeline/analyzer.js");
+    const opts = { repo: "test/test", dataDir, model: "gemini-4-hydrogen-free" };
+    expect((await analyzeIssues(opts)).newAnalyses).toBe(2);
+    const path = resolve(dataDir, "analyzed", "test-test", "analyses.json");
+    const cache = readJSON<AnalysisCache>(path)!;
+    expect(cache.analyses.map(a => a.normalized_need)).toEqual(["Fix launch", "Fix auth"]);
+    expect(cache.issue_versions[2]).toBe("2026-04-03T00:00:00Z");
+    expect((await analyzeIssues({ ...opts, reAnalyze: true })).errors).toBe(2);
+    expect(readJSON(path)).toEqual(cache);
+  });
 });

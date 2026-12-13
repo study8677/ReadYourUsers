@@ -1,6 +1,7 @@
 import { loadRepoConfigs } from "../config/repos.js";
 import { aggregateIssues } from "../pipeline/aggregator.js";
 import { mapWithConcurrency } from "../utils/concurrency.js";
+import { isFatalModelError } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
 
 interface AggregateCommandOptions {
@@ -36,8 +37,10 @@ export async function aggregateCommand(
   let succeededRepos = 0;
   let failedRepos = 0;
   let totalClusters = 0;
+  let blocked = false;
 
   await mapWithConcurrency(validRepos, options.parallel, async (r, index) => {
+    if (blocked) return;
     const config = configs.find((c) => c.repo === r)!;
     try {
       const result = await aggregateIssues({
@@ -59,6 +62,7 @@ export async function aggregateCommand(
         `✓ [${index + 1}/${validRepos.length}] ${r}: ${result.clusters.length} clusters from ${result.total_issues_included} issues`
       );
     } catch (error) {
+      if (isFatalModelError(error)) blocked = true;
       failedRepos += 1;
       logger.error(`Failed to aggregate ${r}`, {
         error: error instanceof Error ? error.message : String(error),
@@ -66,7 +70,10 @@ export async function aggregateCommand(
     }
   });
 
-  if (
+  if (blocked) {
+    logger.error("LLM access failed during aggregation. Blocking report publication.");
+    process.exitCode = 1;
+  } else if (
     (repo && failedRepos > 0) ||
     (failedRepos > 0 && succeededRepos === 0) ||
     totalClusters === 0

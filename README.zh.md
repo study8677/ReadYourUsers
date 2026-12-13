@@ -14,7 +14,7 @@ ReadYourUsers 是一个 TypeScript 工作流和公开的多产品观测站，用
 
 **链接：** [在线网页](https://study8677.github.io/ReadYourUsers/) · [对比页](https://study8677.github.io/ReadYourUsers/zh/compare/index.html) · [English](https://study8677.github.io/ReadYourUsers/en/index.html) · [中文](https://study8677.github.io/ReadYourUsers/zh/index.html) · [English README](README.md)
 
-> **自动化状态（已暂停）：** 每周定时更新工作流（`.github/workflows/weekly-report.yml`）当前处于 **暂停状态**（`disabled_inactivity`），正在等待刷新并确认模型凭据与接口变量（`OPENAI_API_KEY` 与 `OPENAI_BASE_URL` / `ANALYSIS_MODEL` / `AGGREGATION_MODEL`）。下方展示的最新已发布报告快照日期为 **2026-08-24（`2026-W35`）**（底层跨产品聚合数据集最后更新于 **2026-04-06 / `2026-W15`**）。仓库已启用失败阻断校验（`ryu verify`），当遇到 HTTP 401 鉴权失败、空结果或过期产物时将直接阻断提交与 Pages 部署，以保留最后一次有效报告。
+> 发布状态见[周报运行记录](https://github.com/study8677/ReadYourUsers/actions/workflows/weekly-report.yml)。各产品卡片显示底层分析日期。
 
 <!-- READYOURUSERS:START -->
 
@@ -64,7 +64,7 @@ ReadYourUsers 把这些原始讨论压缩成一座几分钟就能扫完的观测
 
 - Node.js 18+
 - 用于读取公开 issue 的 GitHub token
-- OpenRouter（推荐）或其他 OpenAI 兼容 / Anthropic LLM key
+- TeamoRouter 或其他 OpenAI 兼容 / Anthropic LLM key
 
 ### 安装
 
@@ -73,30 +73,38 @@ npm install
 cp .env.example .env
 ```
 
-### 推荐的 OpenRouter 默认配置
+### 本地预览
+
+启动 Ollama 并准备好 `qwen2.5:1.5b`。登录 GitHub CLI 或导出 GitHub token，运行 `npm run local`。程序从 Claude Code 和 Codex 首页各取最近 30 天内最新的 20 条 Issue，生成独立预览 `.preview/site/zh/index.html`，不会覆盖正式报告或发布到线上。
+
+### TeamoRouter 配置
+
+在 GitHub Actions 的 Secrets 中保存 `OPENAI_API_KEY`，在 Variables 中设置接口和模型。已有变量会覆盖工作流默认值。如需在主模型额度用完时使用付费备用模型，确认路由和价格后再设置 `OPENAI_FALLBACK_MODELS=gpt-6-luna`。鉴权或计费失败会阻止发布。
 
 ```bash
 READYOURUSERS_GITHUB_TOKEN=your_github_token
 LLM_PROVIDER=openai
-OPENAI_API_KEY=your_openrouter_key
-OPENAI_BASE_URL=https://openrouter.ai/api/v1
-OPENROUTER_HTTP_REFERER=https://github.com/study8677/ReadYourUsers
-OPENROUTER_APP_TITLE=ReadYourUsers
-ANALYSIS_MODEL=qwen/qwen3.6-plus:free
-AGGREGATION_MODEL=qwen/qwen3.6-plus:free
+OPENAI_API_KEY=your_teamorouter_key
+OPENAI_BASE_URL=https://api.teamorouter.com/v1
+ANALYSIS_MODEL=gemini-4-hydrogen-free
+AGGREGATION_MODEL=gemini-4-hydrogen-free
 ```
 
 ### 生成完整观测站
 
 ```bash
-npx tsx src/cli.ts run
+npx tsx src/cli.ts fetch --max-pages 1
+npx tsx src/cli.ts analyze --concurrency 2
+npx tsx src/cli.ts aggregate --min-cluster-size 1
+npx tsx src/cli.ts generate --max-age-hours 24
 npm run site:build
+npx tsx src/cli.ts verify --site-dir site --max-age-hours 24 --require-archive
 ```
 
 ### 钻取单个产品
 
 ```bash
-npx tsx src/cli.ts run anthropics/claude-code
+npx tsx src/cli.ts run anthropics/claude-code --max-pages 1 --min-cluster-size 1
 ```
 
 ## 工作原理

@@ -20,34 +20,20 @@ const isOpenRouterOpenAIProvider =
   process.env.LLM_PROVIDER === "openai" &&
   process.env.OPENAI_BASE_URL?.includes("openrouter.ai");
 
-const isTeamoOpenAIProvider =
-  process.env.LLM_PROVIDER === "openai" &&
-  Boolean(
-    process.env.OPENAI_BASE_URL?.includes("teamorouter.cn") ||
-      process.env.OPENAI_BASE_URL?.includes("teamolab.com")
-  );
+function defaultModel(openai: string, anthropic: string): string {
+  if (process.env.LLM_PROVIDER !== "openai") return anthropic;
+  if (isOpenRouterOpenAIProvider) return "qwen/qwen3.6-plus:free";
+  const url = process.env.OPENAI_BASE_URL ?? "";
+  if (url.startsWith("https://api.teamorouter.com/")) return "gemini-4-hydrogen-free";
+  if (url.includes("teamorouter.cn") || url.includes("teamolab.com")) return "gpt-5.6-sol";
+  return openai;
+}
 
-/** Model for per-issue analysis (fast, cheap) */
 export const ANALYSIS_MODEL =
-  process.env.ANALYSIS_MODEL ??
-  (process.env.LLM_PROVIDER === "openai"
-    ? isOpenRouterOpenAIProvider
-      ? "qwen/qwen3.6-plus:free"
-      : isTeamoOpenAIProvider
-        ? "gpt-5.6-sol"
-        : "gpt-4o-mini"
-    : "claude-haiku-4-5-20241022");
+  process.env.ANALYSIS_MODEL || defaultModel("gpt-4o-mini", "claude-haiku-4-5-20241022");
 
-/** Model for aggregation/summarization (stronger) */
 export const AGGREGATION_MODEL =
-  process.env.AGGREGATION_MODEL ??
-  (process.env.LLM_PROVIDER === "openai"
-    ? isOpenRouterOpenAIProvider
-      ? "qwen/qwen3.6-plus:free"
-      : isTeamoOpenAIProvider
-        ? "gpt-5.6-sol"
-        : "gpt-4o"
-    : "claude-sonnet-4-5-20241022");
+  process.env.AGGREGATION_MODEL || defaultModel("gpt-4o", "claude-sonnet-4-5-20241022");
 
 /** Top N clusters for reports */
 export const TOP_N_REPORT = 10;

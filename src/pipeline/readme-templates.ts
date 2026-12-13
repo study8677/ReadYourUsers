@@ -103,7 +103,7 @@ ReadYourUsers turns that raw stream into a compact observatory you can scan in m
 
 - Node.js 18+
 - a GitHub token for reading public issues
-- an OpenRouter key (recommended) or another OpenAI-compatible / Anthropic LLM key
+- a TeamoRouter key or another OpenAI-compatible / Anthropic LLM key
 
 ### Install
 
@@ -112,30 +112,32 @@ npm install
 cp .env.example .env
 \`\`\`
 
-### Recommended OpenRouter defaults
+### TeamoRouter configuration
 
 \`\`\`bash
 READYOURUSERS_GITHUB_TOKEN=your_github_token
 LLM_PROVIDER=openai
-OPENAI_API_KEY=your_openrouter_key
-OPENAI_BASE_URL=https://openrouter.ai/api/v1
-OPENROUTER_HTTP_REFERER=${PROJECT_GITHUB_URL}
-OPENROUTER_APP_TITLE=ReadYourUsers
-ANALYSIS_MODEL=qwen/qwen3.6-plus:free
-AGGREGATION_MODEL=qwen/qwen3.6-plus:free
+OPENAI_API_KEY=your_teamorouter_key
+OPENAI_BASE_URL=https://api.teamorouter.com/v1
+ANALYSIS_MODEL=gemini-4-hydrogen-free
+AGGREGATION_MODEL=gemini-4-hydrogen-free
 \`\`\`
 
 ### Build the full observatory
 
 \`\`\`bash
-npx tsx src/cli.ts run
+npx tsx src/cli.ts fetch --max-pages 1
+npx tsx src/cli.ts analyze --concurrency 2
+npx tsx src/cli.ts aggregate --min-cluster-size 1
+npx tsx src/cli.ts generate --max-age-hours 24
 npm run site:build
+npx tsx src/cli.ts verify --site-dir site --max-age-hours 24 --require-archive
 \`\`\`
 
 ### Drill into a single product
 
 \`\`\`bash
-npx tsx src/cli.ts run anthropics/claude-code
+npx tsx src/cli.ts run anthropics/claude-code --max-pages 1 --min-cluster-size 1
 \`\`\`
 
 ## How it works
@@ -284,7 +286,7 @@ ReadYourUsers 把这些原始讨论压缩成一座几分钟就能扫完的观测
 
 - Node.js 18+
 - 用于读取公开 issue 的 GitHub token
-- OpenRouter（推荐）或其他 OpenAI 兼容 / Anthropic LLM key
+- TeamoRouter 或其他 OpenAI 兼容 / Anthropic LLM key
 
 ### 安装
 
@@ -293,30 +295,32 @@ npm install
 cp .env.example .env
 \`\`\`
 
-### 推荐的 OpenRouter 默认配置
+### TeamoRouter 配置
 
 \`\`\`bash
 READYOURUSERS_GITHUB_TOKEN=your_github_token
 LLM_PROVIDER=openai
-OPENAI_API_KEY=your_openrouter_key
-OPENAI_BASE_URL=https://openrouter.ai/api/v1
-OPENROUTER_HTTP_REFERER=${PROJECT_GITHUB_URL}
-OPENROUTER_APP_TITLE=ReadYourUsers
-ANALYSIS_MODEL=qwen/qwen3.6-plus:free
-AGGREGATION_MODEL=qwen/qwen3.6-plus:free
+OPENAI_API_KEY=your_teamorouter_key
+OPENAI_BASE_URL=https://api.teamorouter.com/v1
+ANALYSIS_MODEL=gemini-4-hydrogen-free
+AGGREGATION_MODEL=gemini-4-hydrogen-free
 \`\`\`
 
 ### 生成完整观测站
 
 \`\`\`bash
-npx tsx src/cli.ts run
+npx tsx src/cli.ts fetch --max-pages 1
+npx tsx src/cli.ts analyze --concurrency 2
+npx tsx src/cli.ts aggregate --min-cluster-size 1
+npx tsx src/cli.ts generate --max-age-hours 24
 npm run site:build
+npx tsx src/cli.ts verify --site-dir site --max-age-hours 24 --require-archive
 \`\`\`
 
 ### 钻取单个产品
 
 \`\`\`bash
-npx tsx src/cli.ts run anthropics/claude-code
+npx tsx src/cli.ts run anthropics/claude-code --max-pages 1 --min-cluster-size 1
 \`\`\`
 
 ## 工作原理

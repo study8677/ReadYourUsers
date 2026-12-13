@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import type { ZodType } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
+import { isCapacityError } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
 export { isAuthenticationError } from "../utils/errors.js";
 
@@ -107,12 +108,12 @@ function getOpenAIHeaders(): Record<string, string> | undefined {
 }
 
 function getOpenAIModelFallbacks(primaryModel: string): string[] {
-  if (!isOpenRouterBaseUrl(resolveOpenAIBaseUrl(process.env.OPENAI_BASE_URL))) {
-    return [primaryModel];
-  }
+  const url = resolveOpenAIBaseUrl(process.env.OPENAI_BASE_URL);
+  const teamo = url && new URL(url).origin === "https://api.teamorouter.com";
+  if (!teamo && !isOpenRouterBaseUrl(url)) return [primaryModel];
 
-  const rawFallbacks = process.env.OPENAI_FALLBACK_MODELS
-    ?? "openai/gpt-oss-120b:free,qwen/qwen3-next-80b-a3b-instruct:free,z-ai/glm-4.5-air:free";
+  const rawFallbacks = process.env.OPENAI_FALLBACK_MODELS ??
+    (teamo ? "" : "openai/gpt-oss-120b:free,qwen/qwen3-next-80b-a3b-instruct:free,z-ai/glm-4.5-air:free");
 
   const fallbacks = rawFallbacks
     .split(",")
@@ -250,6 +251,9 @@ async function callOpenAIStructured<T>(
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const jsonSchema = zodToJsonSchema(schema as ZodType<any>, { target: "openApi3" });
+  // Ollama's OpenAI endpoint can enforce field presence and enum constraints.
+  const localSchema = baseUrl && new URL(baseUrl).port === "11434" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(new URL(baseUrl).hostname);
   const modelsToTry = getOpenAIModelFallbacks(model);
   let response: Awaited<ReturnType<typeof client.chat.completions.create>> | null = null;
   let lastError: unknown;
@@ -267,14 +271,18 @@ async function callOpenAIStructured<T>(
             content: userPrompt + `\n\nRespond with a JSON object matching this schema:\n${JSON.stringify(jsonSchema, null, 2)}`,
           },
         ],
-        response_format: { type: "json_object" },
+        response_format: localSchema
+          ? { type: "json_schema", json_schema: { name: schemaName, schema: jsonSchema as Record<string, unknown> } }
+          : { type: "json_object" },
+        ...(localSchema ? { temperature: 0 } : {}),
         ...(isTeamoRouterBaseUrl(baseUrl) ? { reasoning: { enabled: false } } : {}),
       });
       break;
     } catch (error) {
       lastError = error;
 
-      if (index === modelsToTry.length - 1 || !isRetryableOpenAIError(error)) {
+      if (index === modelsToTry.length - 1 ||
+          (!isCapacityError(error) && !isRetryableOpenAIError(error))) {
         throw error;
       }
 

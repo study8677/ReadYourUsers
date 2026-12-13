@@ -268,9 +268,10 @@ function collectArchiveEntries(configs: RepoConfig[], paths: SitePaths): Map<str
 export function buildSite(rootDir = process.cwd()): void {
   const paths = getSitePaths(rootDir);
   const configs = loadRepoConfigs(resolve(paths.rootDir, "config", "repos.json"));
-  const latestEntries = collectLatestEntries(configs, paths);
-  const archiveEntries = collectArchiveEntries(configs, paths);
   const summary = readCrossProductSummary(paths);
+  const active = summary && new Set(summary.products.map(product => product.repo));
+  const latestEntries = collectLatestEntries(configs.filter(c => !active || active.has(c.repo)), paths);
+  const archiveEntries = collectArchiveEntries(configs, paths);
 
   if (latestEntries.length === 0) {
     throw new Error("No latest reports found. Run the report generator first.");

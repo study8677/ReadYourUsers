@@ -3,7 +3,7 @@ import { analyzeIssues } from "../pipeline/analyzer.js";
 import { TREND_WINDOW_DAYS } from "../config/constants.js";
 import { resolveOpenAIBaseUrl } from "../llm/client.js";
 import { mapWithConcurrency } from "../utils/concurrency.js";
-import { isAuthenticationError } from "../utils/errors.js";
+import { isAuthenticationError, isFatalModelError } from "../utils/errors.js";
 import { logger } from "../utils/logger.js";
 
 interface AnalyzeCommandOptions {
@@ -46,8 +46,10 @@ export async function analyzeCommand(
   let totalErrors = 0;
   let totalAttempted = 0;
   let totalAuthErrors = 0;
+  let blocked = false;
 
   await mapWithConcurrency(validRepos, options.parallel, async (r, index) => {
+    if (blocked) return;
     try {
       const result = await analyzeIssues({
         repo: r,
@@ -72,6 +74,7 @@ export async function analyzeCommand(
       }
     } catch (error) {
       failedRepos += 1;
+      if (isFatalModelError(error)) blocked = true;
       if (isAuthenticationError(error)) {
         totalAuthErrors += 1;
       }
@@ -86,10 +89,16 @@ export async function analyzeCommand(
       "LLM authentication failed (HTTP 401/403 or missing API key). Check OPENAI_API_KEY and OPENAI_BASE_URL; aborting to prevent deploying stale/empty data."
     );
     process.exitCode = 1;
+  } else if (blocked) {
+    logger.error("LLM access blocked. Check quota, billing and model routing before retrying.");
+    process.exitCode = 1;
   } else if (totalAttempted > 0 && totalErrors > 0 && totalNewAnalyses === 0) {
     logger.error(
       "All new LLM analyses failed with zero successes. Check LLM credentials and endpoint configuration."
     );
+    process.exitCode = 1;
+  } else if (totalErrors > totalNewAnalyses) {
+    logger.error("More than half of new analyses failed. Keeping previous reports.");
     process.exitCode = 1;
   } else if (
     (repo && failedRepos > 0) ||
