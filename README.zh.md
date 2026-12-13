@@ -2,61 +2,31 @@
 
 **语言切换：** [English](README.md) · 中文
 
-> 把 Claude Code、Codex、Cursor 等 AI 编程产品的公开 GitHub Issues 变成一座中英双语需求观测站。
+ReadYourUsers 是面向产品经理和独立开发者的多产品观测站。选一个主题，看有多少不同账号提过、哪些产品也遇到了这个问题，再打开原帖核对场景。
 
-ReadYourUsers 是一个 TypeScript 工作流和公开的多产品观测站，用来把嘈杂的 GitHub issue 流整理成跨 AI 编程产品的周度需求地图：
-
-- **跨产品信号总览**
-- **单产品深挖页**
-- **正在升温的需求变化**
-- **可追溯的 issue 证据链**
-- **双语报告、对比页和产品页**
-
-**链接：** [在线网页](https://study8677.github.io/ReadYourUsers/) · [对比页](https://study8677.github.io/ReadYourUsers/zh/compare/index.html) · [English](https://study8677.github.io/ReadYourUsers/en/index.html) · [中文](https://study8677.github.io/ReadYourUsers/zh/index.html) · [English README](README.md)
-
-> 发布状态见[周报运行记录](https://github.com/study8677/ReadYourUsers/actions/workflows/weekly-report.yml)。各产品卡片显示底层分析日期。
+[需求观察](https://study8677.github.io/ReadYourUsers/zh/index.html) · [对比页](https://study8677.github.io/ReadYourUsers/zh/compare/index.html) · [网站部署](https://github.com/study8677/ReadYourUsers/actions/workflows/pages.yml)
 
 <!-- READYOURUSERS:START -->
 
-## 实时快照 — 科技爱好者周刊
+## 从反馈到调研问题
 
-> 基于 [ruanyf/weekly](https://github.com/ruanyf/weekly) 的 95 条 issue · 1 个需求簇 · 更新于 2026-08-24
-
-### 当前最强需求
-
-| 排名 | 需求 | Issue 数 | 得分 | 分类 | 示例 |
-| --- | --- | --- | --- | --- | --- |
-| 1 | AI Development Assistance and CLI Tooling | 31 | 1.6 | Developer Experience | [#9519](https://github.com/ruanyf/weekly/issues/9519), [#9511](https://github.com/ruanyf/weekly/issues/9511), [#9507](https://github.com/ruanyf/weekly/issues/9507) |
-
-### 上升最快
-
-| 需求 | 上升倍率 | 本周 | 分类 |
-| --- | --- | --- | --- |
-| AI Development Assistance and CLI Tooling | 5.6x | 31 | Developer Experience |
-
-[观测站](https://study8677.github.io/ReadYourUsers/) | [对比页](https://study8677.github.io/ReadYourUsers/zh/compare/index.html) | [产品页](https://study8677.github.io/ReadYourUsers/zh/products/ruanyf-weekly.html) | [完整报告](reports/latest/ruanyf-weekly.zh.md) | [English](README.md) | *基于公开 GitHub Issues，代表需求信号而非全部用户声音。*
+1. 打开[会话管理与上下文](https://study8677.github.io/ReadYourUsers/zh/index.html?state=open&topic=session)，对照反馈数与提报账号数，避免把单个账号的重复报告当成普遍需求。
+2. [比较 Claude Code 和 Codex](https://study8677.github.io/ReadYourUsers/zh/compare/index.html?a=anthropics%2Fclaude-code&b=openai%2Fcodex)，点击比例查看原帖。各产品分母是本次样本中的未关闭 Issue 数。
+3. 复制调研提纲，带上验证问题和原帖链接。需要历史背景时再查看 Claude Code [产品页](https://study8677.github.io/ReadYourUsers/zh/products/anthropics-claude-code.html)。
 
 <!-- READYOURUSERS:END -->
 
-## 为什么值得做
+## 数据范围与更新
 
-如果你同时关注多个 AI 编程产品，按仓库逐个读 GitHub issue 并不能高效回答“用户现在到底想要什么”。
+[反馈样本](reports/latest/feedback.json)取每个产品仓库最新一页，在采集时点向前看 7 天，排除 PR、标记为机器人且账号以 [bot] 结尾的提报和非产品周刊。高活跃仓库的一页可能只覆盖几小时。标题按关键词匹配，未归类的反馈仍可检索。跨产品占比仅用于发现待验证的问题。
 
-- 不同仓库的标题写法不一致
-- 相似需求会分散在不同社区里
-- 紧迫度容易被长列表淹没
-- 没有统一视角就很难看见跨产品变化
+导出 GitHub token 后运行以下命令即可刷新样本并构建网站。无需模型密钥。提交更新的样本到 main 后，Pages 工作流会测试并发布。独立的 AI 周报使用下方配置，历史报告的文件日期可能晚于底层分析日期。
 
-ReadYourUsers 把这些原始讨论压缩成一座几分钟就能扫完的观测站，发现异常后再深入到具体产品。
-
-## 你能得到什么
-
-- **多产品观测站** — 首页 + 对比页快速浏览所有追踪产品
-- **产品深挖** — 每个产品都有独立报告和产品页面
-- **上升信号** — 最近正在加速出现的问题
-- **可追溯证据** — 每条结论都能回到原始 issue
-- **双语输出** — 英文 / 中文报告与公开站点路由
-- **可复用工作流** — 抓取、分析、聚合、生成、发布一条龙
+```bash
+npm ci
+npm run feedback
+npm run site:build
+```
 
 ## 快速开始
 

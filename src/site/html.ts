@@ -171,6 +171,7 @@ export function pageTemplate(params: {
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>${escapeHtml(title)}</title>
     <meta name="description" content="${escapeHtml(description)}" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23073f41'/%3E%3Cpath d='M9 25V13M23 25V10' stroke='white' stroke-width='4'/%3E%3Cpath d='M16 25V7' stroke='%2378f2cb' stroke-width='4'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="${styleHref}" />
     <link rel="alternate" hreflang="en" href="${uiLang === "en" ? `${base}/${routePath}` : altHref}" />
     <link rel="alternate" hreflang="zh" href="${uiLang === "zh" ? `${base}/${routePath}` : altHref}" />
@@ -182,12 +183,12 @@ export function pageTemplate(params: {
         <a class="brand" href="${homeHref}">${t.siteName}</a>
         <div class="header-actions">
           <nav class="nav">
-            <a href="${homeHref}">${t.navHome}</a>
+            <a href="${homeHref}"${depth===1?' aria-current="page"':''}>${t.navHome}</a>
+            <a href="${compareHref}"${routePath.includes("/compare/")?' aria-current="page"':''}>${t.navCompare}</a>
             <a href="${latestHref}">${t.navLatest}</a>
-            <a href="${archiveHref}">${t.navArchive}</a>
-            <a href="${compareHref}">${t.navCompare}</a>
             <a href="${toolsHref}">${t.navTools}</a>
-            <a href="${PROJECT_GITHUB_URL}">${t.navGitHub}</a>
+            <a href="${archiveHref}">${t.navArchive}</a>
+            <a href="${PROJECT_GITHUB_URL}">${t.navGitHub} ↗</a>
           </nav>
           <a class="lang-switch" href="${altHref}">${uiLang === "en" ? t.switchToChinese : t.switchToEnglish}</a>
         </div>

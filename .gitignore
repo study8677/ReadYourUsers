@@ -11,3 +11,5 @@ data/analyzed/
 !data/aggregated/
 !reports/
 /.preview/
+/output/playwright/
+/.playwright-cli/

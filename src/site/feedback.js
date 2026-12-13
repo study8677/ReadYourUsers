@@ -1,0 +1,117 @@
+(() => {
+  const { lang, compare, labels } = JSON.parse(document.querySelector("#dataset").textContent);
+  const { issues, products, from, to } = window.feedbackData;
+  const t = (a,b) => lang === "zh" ? a : b;
+  const $ = s => document.querySelector(s);
+  const esc = value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+  const names = new Map(products.map(p => [p.repo,p.name]));
+  const url = i => "https://github.com/"+i.repo+"/issues/"+i.number;
+  const params = new URLSearchParams(location.search);
+  const counts = rows => ({
+    people: new Set(rows.map(i => i.author).filter(Boolean)).size,
+    reach: new Set(rows.map(i => i.repo)).size,
+    total: rows.length,
+    comments: rows.reduce((n,i) => n+i.comments,0),
+  });
+  const topics = [...labels,{id:"other",title:t("未归类","Unclassified"),question:t("先阅读原帖，找出可以用同一步骤复现的问题。","Check which reports share the same steps to reproduce.")}];
+  const options = () => [...products].sort((a,b)=>a.name.localeCompare(b.name))
+    .map(p=>'<option value="'+esc(p.repo)+'">'+esc(p.name)+'</option>').join("");
+  const controls = $("#filters"), results = $("#results");
+  function remember(values) {
+    const query = new URLSearchParams(Object.entries(values).filter(([,v]) => v)).toString();
+    $(".lang-switch").search = query;
+    if (location.protocol !== "file:") history.replaceState(null,"","?"+query);
+  }
+  $("#method").onclick = () => $("#sampling").showModal();
+  const repoLabel = t("选择产品","Select product");
+  const issueLabel = t("条反馈","issues");
+  if (compare) {
+    controls.innerHTML = '<label>'+t("产品 A","Product A")+'<select id="a">'+options()+'</select></label><span>vs</span><label>'+t("产品 B","Product B")+'<select id="b">'+options()+'</select></label>';
+    const a = $("#a"), b = $("#b");
+    a.value = names.has(params.get("a")) ? params.get("a") : names.has("anthropics/claude-code") ? "anthropics/claude-code" : products[0].repo;
+    b.value = names.has(params.get("b")) ? params.get("b") : names.has("openai/codex") ? "openai/codex" : products.at(-1).repo;
+    function renderComparison() {
+      if (a.value===b.value) {
+        results.innerHTML = '<p class="empty">'+t("请选择两个不同的产品。","Select two different products.")+'</p>';
+        return;
+      }
+      remember({a:a.value,b:b.value});
+      const columns = [a,b].map(el=>({repo:el.value, rows:issues.filter(i=>i.repo===el.value && i.open)}));
+      const compared = topics.map(topic=>({topic, groups:columns.map(c=>c.rows.filter(i=>i.topic===topic.id))}))
+        .filter(d=>d.groups.some(g=>g.length))
+        .sort((a,b)=>Number(a.topic.id==="other")-Number(b.topic.id==="other") ||
+          Math.min(...b.groups.map(g=>g.length))-Math.min(...a.groups.map(g=>g.length)) ||
+          b.groups.flat().length-a.groups.flat().length);
+      results.innerHTML = '<section class="matrix"><h2>'+t("两边都在提什么？","Where do reports overlap?")+'</h2><p>'+
+        t("先看两边都有的主题。横条表示该主题占各自未关闭样本的比例，点击数字查看原帖。","Shared themes come first. Bars show each topic’s share of that product’s open sample. Click a count to inspect the issues.")+
+        '</p><div class="pair pair-head"><span>'+t("主题","Topic")+'</span>'+columns.map(c=>'<strong>'+esc(names.get(c.repo))+'<small>'+c.rows.length+' '+t("条未关闭","open issues")+'</small></strong>').join("")+'</div>'+
+        compared.map(({topic,groups})=>'<div class="pair"><b>'+topic.title+'</b>'+groups.map((g,j)=>{
+          if (!g.length) return '<span>—</span>';
+          const pct = Math.round(g.length/columns[j].rows.length*100);
+          return '<a href="../index.html?repo='+encodeURIComponent(columns[j].repo)+'&topic='+topic.id+'"><span>'+g.length+' · '+pct+'%</span><i style="width:'+pct+'%"></i></a>';
+        }).join("")+'</div>').join("")+'</section>';
+    }
+    controls.onchange = renderComparison;
+    renderComparison();
+    return;
+  }
+
+  controls.innerHTML = '<input type="search" id="search" aria-label="'+t("搜索反馈","Search issues")+'" placeholder="'+t("搜索主题、标题、产品或 #编号","Search topic, title, product or #number")+'"><select id="repo" aria-label="'+repoLabel+'"><option value="">'+t("全部产品","All products")+'</option>'+options()+'</select><select id="state" aria-label="'+t("状态","Status")+'"><option value="open">'+t("未关闭","Open")+'</option><option value="all">'+t("全部状态","All states")+'</option><option value="closed">'+t("已关闭","Closed")+'</option></select><button id="reset">'+t("重置","Reset")+'</button>';
+  const search = $("#search"), repo = $("#repo"), state = $("#state");
+  if (names.has(params.get("repo"))) repo.value = params.get("repo");
+  if (["all","closed"].includes(params.get("state"))) state.value=params.get("state");
+  search.value = params.get("q")||"";
+  let selected = params.get("topic"), order = "people", limit = 6;
+  const sortNames = {people:t("提报账号","Reporters"),reach:t("产品数","Products"),total:t("反馈数","Issues"),comments:t("评论数","Comments")};
+  function render() {
+    const q = search.value.toLowerCase().trim();
+    const matchedTopics = topics.filter(topic => topic.title.toLowerCase().includes(q)).map(topic => topic.id);
+    const rows = issues.filter(i => (!repo.value || i.repo===repo.value) &&
+      (state.value==="all" || i.open===(state.value==="open")) &&
+      (!q || matchedTopics.includes(i.topic) || [i.title,names.get(i.repo),i.repo,"#"+i.number].join(" ").toLowerCase().includes(q)));
+    const ranked = topics.map(topic=>{
+      const group = rows.filter(i=>i.topic===topic.id);
+      return {...topic, group, ...counts(group)};
+    }).filter(g=>g.total).sort((a,b)=>Number(a.id==="other")-Number(b.id==="other") || b[order]-a[order] || b.reach-a.reach);
+    const unknown = ranked.find(g=>g.id==="other")?.total || 0;
+    const active = ranked.find(g=>g.id===selected) || ranked[0];
+    selected = active?.id;
+    remember({repo:repo.value,state:state.value,q,topic:selected});
+    if(!active) {
+      results.innerHTML = '<p class="empty">'+t("没有符合条件的反馈。请更换产品或重置筛选。","No matches. Try another product or reset filters.")+'</p>';
+      return;
+    }
+    const sorted = [...active.group].sort((a,b)=>b.comments-a.comments || b.date.localeCompare(a.date));
+    const facets = new Map();
+    for (const i of sorted) facets.set(i.repo,(facets.get(i.repo)||0)+1);
+    const items = sorted.slice(0,limit).map(i=>'<a class="evidence" target="_blank" rel="noopener noreferrer" href="'+esc(url(i))+'"><span><small><b>'+esc(names.get(i.repo))+'</b> #'+i.number+' · '+i.date.slice(5,10)+' · '+i.comments+' '+t("条评论","comments")+' · '+(i.open?t("未关闭","Open"):t("已关闭","Closed"))+'</small>'+esc(i.title)+'</span><strong>↗</strong></a>').join("");
+    const metric = (n,label) => '<span><b>'+n+'</b> '+label+'</span>';
+    const details = metric(active.people,t("个提报账号","reporters"))+metric(active.reach,t("个产品","products"))+metric(active.total,issueLabel);
+    results.innerHTML = '<div class="workspace"><section class="topic-list"><div class="list-head"><h2>'+t("反馈主题","Topics")+'</h2><select id="order" aria-label="'+t("排序","Rank by")+'">'+Object.entries(sortNames).map(([key,name])=>'<option value="'+key+'" '+(key===order?"selected":"")+'>'+name+' ↓</option>').join("")+'</select></div>'+
+      '<div class="coverage">'+(rows.length-unknown)+' '+t('条已归类','matched')+' · '+(unknown?'<button id="unknown">'+unknown+' '+t('条未归类','unclassified')+' ↗</button>':t('全部已归类','all matched'))+'</div>'+
+      '<select id="mobile-topic" aria-label="'+t("选择主题","Select topic")+'">'+ranked.map(g=>'<option value="'+g.id+'" '+(g.id===selected?"selected":"")+'>'+g.title+' · '+g[order]+'</option>').join("")+'</select>'+
+      '<div class="topics">'+ranked.map((g,j)=>'<button data-topic="'+g.id+'" aria-pressed="'+(selected===g.id)+'"><em>'+(g.id==="other"?"··":String(j+1).padStart(2,"0"))+'</em><span>'+g.title+'</span><b>'+g[order]+'</b></button>').join("")+'</div></section>'+
+      '<section class="detail"><div class="d-title"><h2>'+active.title+'</h2><button id="brief">'+t("复制调研提纲","Copy brief")+'</button></div><div class="numbers">'+details+'</div>'+
+      '<div class="question"><b>'+t("建议验证","Research question")+'</b>'+active.question+'</div>'+
+      '<div class="facets">'+[...facets].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([key,n])=>'<button data-repo="'+esc(key)+'">'+esc(names.get(key))+' · '+n+'</button>').join("")+'</div>'+
+      '<div class="source-head">'+t("原始反馈","Source issues")+'<small>'+t("按评论数排序","Most discussed first")+'</small></div>'+items+
+      (sorted.length>limit?'<button id="more">'+t("加载更多","Load more")+' ('+(sorted.length-limit)+')</button>':"")+'</section></div>';
+    if ($("#unknown")) $("#unknown").onclick=()=>pick("other");
+    $("#order").onchange = e=>{order=e.target.value; selected=""; render()};
+    $("#mobile-topic").onchange = e=>pick(e.target.value);
+    for(const el of results.querySelectorAll("[data-topic]")) el.onclick=()=>pick(el.dataset.topic);
+    for(const el of results.querySelectorAll("[data-repo]")) el.onclick=()=>{repo.value=repo.value===el.dataset.repo?"":el.dataset.repo; limit=6; render()};
+    if ($("#more")) $("#more").onclick=()=>{limit+=10; render()};
+    $("#brief").onclick=async e=>{
+      const btn=e.currentTarget;
+      const brief=[active.title,from.slice(0,10)+" — "+to.slice(0,10)+" UTC · "+state.selectedOptions[0].textContent, active.people+" "+t("个提报账号","reporters")+" · "+active.reach+" "+t("个产品","products")+" · "+active.total+" "+issueLabel,
+        active.question,...sorted.slice(0,5).map(i=>"- "+i.title+" "+url(i)),location.href].join("\n");
+      try {await navigator.clipboard.writeText(brief); btn.textContent=t("已复制","Copied");}
+      catch {window.prompt(t("复制以下内容","Copy this brief"),brief)}
+    };
+  }
+  function pick(id) {selected=id; limit=6; render()}
+  search.oninput = repo.onchange = state.onchange = ()=>pick("");
+  $("#reset").onclick=()=>{repo.value=search.value=""; state.value="open";order="people";pick("")};
+  render();
+})();

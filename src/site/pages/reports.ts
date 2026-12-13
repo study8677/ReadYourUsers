@@ -96,7 +96,10 @@ export function buildReportPage(uiLang: UiLang, entry: SiteReportEntry): string 
     : routeFor(uiLang, `latest/${entry.slug}.html`);
   const printHref = entry.week ? "" : `${base}/${routeFor(uiLang, `print/${entry.slug}.html`)}`;
   const pdfLink = printHref ? `<a href="${printHref}" target="_blank">${t.downloadPdf}</a>` : "";
-  const body = `<section class="page-intro narrow"><p class="eyebrow">${entry.week ? t.reportPageArchive : t.reportPageLatest}</p><h1>${escapeHtml(reportLabel)}</h1><div class="report-links">${pdfLink}<a href="${rawHref}">${t.rawMarkdown}</a><a href="${alternateHref}">${uiLang === "en" ? t.switchToChinese : t.switchToEnglish}</a></div></section><article class="markdown-body">${html}</article>`;
+  const date = formatDate(entry.aggregation?.generated_at);
+  const note = date ? (uiLang === "zh" ? "底层分析日期 " : "Underlying analysis date ") + date :
+    (uiLang === "zh" ? "历史归档 · 报告生成日期不代表重新采集了数据" : "Archive · The report date may differ from the collection date");
+  const body = `<section class="page-intro narrow"><p>${note}</p><p class="eyebrow">${entry.week ? t.reportPageArchive : t.reportPageLatest}</p><h1>${escapeHtml(reportLabel)}</h1><div class="report-links">${pdfLink}<a href="${rawHref}">${t.rawMarkdown}</a><a href="${alternateHref}">${uiLang === "en" ? t.switchToChinese : t.switchToEnglish}</a></div></section><article class="markdown-body">${html}</article>`;
 
   return pageTemplate({
     uiLang,

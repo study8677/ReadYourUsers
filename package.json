@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "tsx src/cli.ts",
     "local": "tsx src/local.ts",
+    "feedback": "tsx src/feedback.ts",
     "build": "tsc",
     "site:build": "tsx src/site/build.ts",
     "test": "vitest run",

@@ -2,61 +2,31 @@
 
 **Language:** English · [中文](README.zh.md)
 
-> Track what users of Claude Code, Codex, Cursor, and other AI coding products want by turning public GitHub issues into a bilingual demand observatory.
+ReadYourUsers is a public multi-product observatory for product managers and independent developers. Find recurring problems, compare products and read the original issues before deciding what to investigate.
 
-ReadYourUsers is a TypeScript workflow and public multi-product observatory for turning noisy GitHub issue streams into weekly demand maps across AI coding products:
-
-- **cross-product signal maps**
-- **product-level deep dives**
-- **rising demand shifts**
-- **traceable issue evidence**
-- **bilingual reports, compare pages, and product routes**
-
-**Links:** [Live site](https://study8677.github.io/ReadYourUsers/) · [Compare](https://study8677.github.io/ReadYourUsers/en/compare/index.html) · [English site](https://study8677.github.io/ReadYourUsers/en/index.html) · [中文站点](https://study8677.github.io/ReadYourUsers/zh/index.html) · [中文版 README](README.zh.md)
-
-> Check [weekly runs](https://github.com/study8677/ReadYourUsers/actions/workflows/weekly-report.yml) for the publication status. The date on each product card comes from its underlying analysis.
+[Feedback](https://study8677.github.io/ReadYourUsers/en/index.html) · [Compare](https://study8677.github.io/ReadYourUsers/en/compare/index.html) · [Pages deployments](https://github.com/study8677/ReadYourUsers/actions/workflows/pages.yml)
 
 <!-- READYOURUSERS:START -->
 
-## Live snapshot — 科技爱好者周刊
+## From an issue to a research question
 
-> 95 issues analyzed from [ruanyf/weekly](https://github.com/ruanyf/weekly) · 1 need clusters · Updated 2026-08-24
-
-### Top needs right now
-
-| Rank | Need | Issues | Score | Category | Examples |
-| --- | --- | --- | --- | --- | --- |
-| 1 | AI Development Assistance and CLI Tooling | 31 | 1.6 | Developer Experience | [#9519](https://github.com/ruanyf/weekly/issues/9519), [#9511](https://github.com/ruanyf/weekly/issues/9511), [#9507](https://github.com/ruanyf/weekly/issues/9507) |
-
-### Rising fastest
-
-| Need | Rising Score | This Week | Category |
-| --- | --- | --- | --- |
-| AI Development Assistance and CLI Tooling | 5.6x | 31 | Developer Experience |
-
-[Observatory](https://study8677.github.io/ReadYourUsers/) | [Compare](https://study8677.github.io/ReadYourUsers/en/compare/index.html) | [Product page](https://study8677.github.io/ReadYourUsers/en/products/ruanyf-weekly.html) | [Full report](reports/latest/ruanyf-weekly.md) | [中文版](README.zh.md) | *Based on public GitHub issues — signal, not census.*
+1. Open [Sessions & context](https://study8677.github.io/ReadYourUsers/en/index.html?state=open&topic=session). Compare issue counts with distinct reporters to spot repeated submissions.
+2. [Compare Claude Code and Codex](https://study8677.github.io/ReadYourUsers/en/compare/index.html?a=anthropics%2Fclaude-code&b=openai%2Fcodex). Click a share to inspect the underlying issues. Each denominator is that product’s open sample.
+3. Copy the brief with a research question and source links. For historical context, open the Claude Code [Product page](https://study8677.github.io/ReadYourUsers/en/products/anthropics-claude-code.html).
 
 <!-- READYOURUSERS:END -->
 
-## Why this exists
+## Data and publishing
 
-If you follow more than one AI coding product, reading GitHub issues repo by repo does not scale.
+The [feedback sample](reports/latest/feedback.json) takes the latest page per product repository and keeps issues created within seven days of collection. It excludes PRs, accounts ending in [bot] and the newsletter repository. A page of a busy repository may cover only hours. Topics use title keywords. Unclassified issues remain searchable. Use the shares to choose questions for further research.
 
-- titles are inconsistent across repos
-- duplicates hide inside different product communities
-- urgency is easy to miss in long queues
-- cross-product shifts are hard to spot without a shared lens
+Export a GitHub token and run the commands below to refresh the sample without a model key. Pushing the updated sample to main tests and publishes Pages. The separate AI reporting workflow uses the settings below. Historical reports can be generated after the underlying analysis date.
 
-ReadYourUsers turns that raw stream into a compact observatory you can scan in minutes, then drill into a specific product when something spikes.
-
-## What you get
-
-- **Cross-product observatory** — homepage + compare view for tracked products
-- **Product deep dives** — per-product reports and dedicated product pages
-- **Rising signals** — what is accelerating right now
-- **Traceability** — every insight links back to the original issues
-- **Bilingual outputs** — English / Chinese reports and public site routes
-- **Repeatable workflow** — fetch, analyze, aggregate, generate, publish
+```bash
+npm ci
+npm run feedback
+npm run site:build
+```
 
 ## Quick start
 

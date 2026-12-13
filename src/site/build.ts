@@ -14,6 +14,8 @@ import type { RepoAggregation } from "../models/cluster.js";
 import type { CrossProductSummary } from "../models/site.js";
 import { ui, type UiLang } from "./i18n.js";
 import { routeFor, type ReportLang, type SiteReportEntry, type SitePaths } from "./html.js";
+import { feedbackPage } from "./pages/feedback.js";
+import type { Feedback } from "../pipeline/feedback.js";
 import { buildHomePage } from "./pages/home.js";
 import { buildObservatoryHomePage } from "./pages/observatory.js";
 import { buildComparePage, getVisibleProducts } from "./pages/compare.js";
@@ -268,6 +270,7 @@ function collectArchiveEntries(configs: RepoConfig[], paths: SitePaths): Map<str
 export function buildSite(rootDir = process.cwd()): void {
   const paths = getSitePaths(rootDir);
   const configs = loadRepoConfigs(resolve(paths.rootDir, "config", "repos.json"));
+  const sample = readJson<Feedback>(resolve(paths.reportsDir, "latest", "feedback.json"));
   const summary = readCrossProductSummary(paths);
   const active = summary && new Set(summary.products.map(product => product.repo));
   const latestEntries = collectLatestEntries(configs.filter(c => !active || active.has(c.repo)), paths);
@@ -279,7 +282,15 @@ export function buildSite(rootDir = process.cwd()): void {
 
   rmSync(paths.siteDir, { recursive: true, force: true });
   ensureDir(resolve(paths.siteDir, "assets"));
-  writeText(resolve(paths.siteDir, "assets", "style.css"), siteCss());
+  const assets = resolve(paths.siteDir, "assets");
+  const sources = fileURLToPath(new URL("../../src/site/", import.meta.url));
+  writeText(resolve(assets, "style.css"), siteCss() + readFileSync(resolve(sources, "feedback.css"), "utf8"));
+  if (sample) {
+    if (!sample.products.length || !sample.issues.length) throw new Error("Empty feedback sample");
+    copyFileSync(resolve(sources, "feedback.js"), resolve(assets, "feedback.js"));
+    writeText(resolve(assets, "feedback.json"), JSON.stringify(sample));
+    writeText(resolve(assets, "feedback-data.js"), "window.feedbackData=" + JSON.stringify(sample) + ";");
+  }
   writeText(resolve(paths.siteDir, ".nojekyll"), "");
   writeText(resolve(paths.siteDir, "index.html"), rootRedirectPage());
 
@@ -314,7 +325,7 @@ export function buildSite(rootDir = process.cwd()): void {
 
     writeText(
       absoluteSitePath(paths.siteDir, routeFor(uiLang, "index.html")),
-      visibleProducts.length > 0 && summary
+      sample ? feedbackPage(uiLang, sample) : visibleProducts.length > 0 && summary
         ? buildObservatoryHomePage(uiLang, summary, visibleProducts, archiveEntries)
         : buildHomePage(uiLang, defaultEntry, latestEntries.filter((entry) => entry.routePath.startsWith(`${uiLang}/`)), archiveEntries)
     );
@@ -328,7 +339,7 @@ export function buildSite(rootDir = process.cwd()): void {
     );
     writeText(
       absoluteSitePath(paths.siteDir, routeFor(uiLang, "compare/index.html")),
-      buildComparePage(uiLang, summary, visibleProducts)
+      sample ? feedbackPage(uiLang, sample, true) : buildComparePage(uiLang, summary, visibleProducts)
     );
 
     writeText(
