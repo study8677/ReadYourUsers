@@ -170,11 +170,12 @@ export async function aggregateIssues(
 
   const now = new Date();
   const since = options.since ?? new Date(now.getTime() - TREND_WINDOW_DAYS * 86400000).toISOString();
+  const sinceMs = Date.parse(since);
   // Match the analyzed window and ignore outdated versions after partial failures.
   const raw = readJSON<RawIssue[]>(resolve(dataDir, "raw", slug, "issues.json"));
-  const versions = raw && new Map(raw.filter(issue => issue.created_at >= since)
+  const versions = raw && new Map(raw.filter(issue => Date.parse(issue.created_at) >= sinceMs)
     .slice(0, options.limit).map(issue => [issue.number, issue.updated_at]));
-  const current = cache.analyses.filter(a => a.created_at >= since &&
+  const current = cache.analyses.filter(a => Date.parse(a.created_at) >= sinceMs &&
     (!versions || (versions.has(a.issue_number) &&
       versions.get(a.issue_number) === cache.issue_versions[a.issue_number])));
   const analyses = current.filter(a => a.should_include);

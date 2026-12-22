@@ -137,6 +137,32 @@ describe("aggregateIssues", () => {
     expect(output?.repo).toBe("test/test");
   });
 
+  it.each([false, true])("uses an inclusive chronological cutoff (raw issues present: %s)", async (withRaw) => {
+    const since = "2025-01-01T00:00:00.500Z";
+    const analyses = [
+      "2025-01-01T00:00:00Z",          // before, despite sorting after the cutoff
+      "!invalid",
+      "2024-12-31T19:00:00.500-05:00", // same instant as the cutoff
+      "2024-12-31T19:00:01-05:00",     // after, despite sorting before the cutoff
+      since,
+      "2025-01-01T00:00:02Z",
+    ].map((created_at, i) => makeAnalysis({ issue_number: i + 1, created_at, module_tags: [`tag-${i}`] }));
+    writeJSON(resolve(dataDir, "analyzed", "test-test", "analyses.json"), {
+      repo: "test/test", analyses,
+      issue_versions: Object.fromEntries(analyses.map(a => [a.issue_number, since])),
+    });
+    if (withRaw) {
+      writeJSON(resolve(dataDir, "raw", "test-test", "issues.json"), analyses.map(a => ({
+        number: a.issue_number, created_at: a.created_at, updated_at: since,
+      })));
+    }
+
+    const { aggregateIssues } = await import("../../src/pipeline/aggregator.js");
+    const result = await aggregateIssues({ repo: "test/test", repoConfig, dataDir, since,
+      limit: withRaw ? 3 : undefined, minClusterSize: 1 });
+    expect(result.clusters.flatMap(c => c.issue_numbers).sort()).toEqual(withRaw ? [3, 4, 5] : [3, 4, 5, 6]);
+  });
+
   it("keeps distinct single observations separate and excludes outdated versions", async () => {
     const analyses = ["修复登录", "添加暗色模式", "Outdated need"].map((normalized_need, i) =>
       makeAnalysis({ issue_number: i + 1, normalized_need }));
