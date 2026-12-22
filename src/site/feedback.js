@@ -31,11 +31,11 @@
     a.value = names.has(params.get("a")) ? params.get("a") : names.has("anthropics/claude-code") ? "anthropics/claude-code" : products[0].repo;
     b.value = names.has(params.get("b")) ? params.get("b") : names.has("openai/codex") ? "openai/codex" : products.at(-1).repo;
     function renderComparison() {
+      remember({a:a.value,b:b.value});
       if (a.value===b.value) {
         results.innerHTML = '<p class="empty">'+t("请选择两个不同的产品。","Select two different products.")+'</p>';
         return;
       }
-      remember({a:a.value,b:b.value});
       const columns = [a,b].map(el=>({repo:el.value, rows:issues.filter(i=>i.repo===el.value && i.open)}));
       const compared = topics.map(topic=>({topic, groups:columns.map(c=>c.rows.filter(i=>i.topic===topic.id))}))
         .filter(d=>d.groups.some(g=>g.length))
