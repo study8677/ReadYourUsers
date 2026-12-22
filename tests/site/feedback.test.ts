@@ -43,4 +43,68 @@ describe("feedback sample", () => {
       expect(i.date>=data.from && i.date<=data.to).toBe(true);
     }
   });
+
+  it("synchronizes URL and language switch when both comparison selectors choose the same product", () => {
+    const script = readFileSync("src/site/feedback.js", "utf8");
+    const runCompare = (lang: "en" | "zh", initialSearch: string) => {
+      const els: Record<string, any> = {
+        "#dataset": { textContent: JSON.stringify({ lang, compare: true, labels: [{ id: "access", title: "Access", question: "Q?" }] }) },
+        "#filters": { innerHTML: "", onchange: null },
+        "#results": { innerHTML: "" },
+        "#method": { onclick: null },
+        "#sampling": { showModal() {} },
+        ".lang-switch": { search: initialSearch },
+        "#a": { value: "" },
+        "#b": { value: "" },
+      };
+      const replaced: string[] = [];
+      const document = { querySelector: (sel: string) => els[sel] ?? null };
+      const window = {
+        feedbackData: {
+          products: [
+            { repo: "org/a", name: "A" },
+            { repo: "org/b", name: "B" },
+            { repo: "org/c", name: "C" },
+          ],
+          issues: [
+            { repo: "org/a", number: 1, title: "Issue A", author: 1, comments: 2, open: true, topic: "access", date: "2026-12-10" },
+            { repo: "org/b", number: 2, title: "Issue B", author: 2, comments: 1, open: true, topic: "access", date: "2026-12-10" },
+            { repo: "org/c", number: 3, title: "Issue C", author: 3, comments: 1, open: true, topic: "access", date: "2026-12-10" },
+          ],
+          from: "2026-12-06",
+          to: "2026-12-13",
+        },
+      };
+      const location = { search: initialSearch, protocol: "https:" };
+      const history = { replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) };
+      new Function("document", "window", "location", "history", "URLSearchParams", script)(
+        document, window, location, history, URLSearchParams,
+      );
+      return { els, replaced };
+    };
+
+    const en = runCompare("en", "?a=org%2Fa&b=org%2Fb");
+    expect(en.replaced.at(-1)).toBe("?a=org%2Fa&b=org%2Fb");
+    expect(en.els[".lang-switch"].search).toBe("a=org%2Fa&b=org%2Fb");
+
+    // Switch to A/A: URL and lang-switch update, warning renders
+    en.els["#b"].value = "org/a";
+    en.els["#filters"].onchange();
+    expect(en.replaced.at(-1)).toBe("?a=org%2Fa&b=org%2Fa");
+    expect(en.els[".lang-switch"].search).toBe("a=org%2Fa&b=org%2Fa");
+    expect(en.els["#results"].innerHTML).toContain("Select two different products.");
+
+    // Reload / switch language from A/A keeps localized warning
+    const zh = runCompare("zh", "?" + en.els[".lang-switch"].search);
+    expect(zh.replaced.at(-1)).toBe("?a=org%2Fa&b=org%2Fa");
+    expect(zh.els["#results"].innerHTML).toContain("请选择两个不同的产品。");
+
+    // Recover to A/C without stale warning
+    en.els["#b"].value = "org/c";
+    en.els["#filters"].onchange();
+    expect(en.replaced.at(-1)).toBe("?a=org%2Fa&b=org%2Fc");
+    expect(en.els[".lang-switch"].search).toBe("a=org%2Fa&b=org%2Fc");
+    expect(en.els["#results"].innerHTML).toContain("Where do reports overlap?");
+    expect(en.els["#results"].innerHTML).not.toContain("Select two different products.");
+  });
 });
