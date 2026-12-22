@@ -1,0 +1,31 @@
+name: PR Static Site Checks
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: node --check src/site/feedback.js
+      - run: npm run site:build
+      - name: Verify committed snapshot and historical reports
+        run: |
+          test -s site/assets/feedback.json
+          test -s site/assets/feedback-data.js
+          node dist/cli.js verify --site-dir site
