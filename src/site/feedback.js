@@ -61,8 +61,9 @@
   if (names.has(params.get("repo"))) repo.value = params.get("repo");
   if (["all","closed"].includes(params.get("state"))) state.value=params.get("state");
   search.value = params.get("q")||"";
-  let selected = params.get("topic"), order = "people", limit = 6;
   const sortNames = {people:t("提报账号","Reporters"),reach:t("产品数","Products"),total:t("反馈数","Issues"),comments:t("评论数","Comments")};
+  const requestedOrder = params.get("order");
+  let selected = params.get("topic"), order = Object.hasOwn(sortNames, requestedOrder) ? requestedOrder : "people", limit = 6;
   function render() {
     const q = search.value.toLowerCase().trim();
     const matchedTopics = topics.filter(topic => topic.title.toLowerCase().includes(q)).map(topic => topic.id);
@@ -76,7 +77,7 @@
     const unknown = ranked.find(g=>g.id==="other")?.total || 0;
     const active = ranked.find(g=>g.id===selected) || ranked[0];
     selected = active?.id;
-    remember({repo:repo.value,state:state.value,q,topic:selected});
+    remember({repo:repo.value,state:state.value,q,topic:selected,order:order === "people" ? "" : order});
     if(!active) {
       results.innerHTML = '<p class="empty">'+t("没有符合条件的反馈。请更换产品或重置筛选。","No matches. Try another product or reset filters.")+'</p>';
       return;
