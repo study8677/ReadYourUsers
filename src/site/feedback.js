@@ -101,7 +101,12 @@
     $("#mobile-topic").onchange = e=>pick(e.target.value);
     for(const el of results.querySelectorAll("[data-topic]")) el.onclick=()=>pick(el.dataset.topic);
     for(const el of results.querySelectorAll("[data-repo]")) el.onclick=()=>{repo.value=repo.value===el.dataset.repo?"":el.dataset.repo; limit=6; render()};
-    if ($("#more")) $("#more").onclick=()=>{limit+=10; render()};
+    if ($("#more")) $("#more").onclick = event => {
+      const firstNew = limit;
+      limit += 10;
+      render();
+      if (event.detail === 0) results.querySelectorAll("a.evidence")[firstNew].focus();
+    };
     $("#brief").onclick=async e=>{
       const btn=e.currentTarget;
       const brief=[active.title,from.slice(0,10)+" — "+to.slice(0,10)+" UTC · "+state.selectedOptions[0].textContent, active.people+" "+t("个提报账号","reporters")+" · "+active.reach+" "+t("个产品","products")+" · "+active.total+" "+issueLabel,

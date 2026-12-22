@@ -13,6 +13,7 @@
     "build": "tsc",
     "site:build": "tsx src/site/build.ts",
     "test": "vitest run",
+    "test:feedback-focus": "node --import tsx --test tests/site/feedback-focus.browser.ts",
     "test:watch": "vitest"
   },
   "dependencies": {
@@ -27,6 +28,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "playwright-core": "1.58.2",
     "tsx": "^4.19.0",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"

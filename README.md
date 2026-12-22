@@ -136,6 +136,8 @@ README.zh.md
 npm run build
 npm run site:build
 npm test
+# Offline keyboard test with installed Chrome (or set CHROME_BIN to Chromium):
+npm run test:feedback-focus
 ```
 
 ## Friends
