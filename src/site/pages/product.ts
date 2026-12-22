@@ -67,7 +67,7 @@ export function buildProductPage(uiLang: UiLang, product: ProductSummaryCard): s
       ${
         topClusters.length > 0
           ? `<ol class="top-five-list">${topClusters.map((cluster, index) => topFiveRow(cluster, index, uiLang)).join("\n")}</ol>`
-          : `<p>${t.compareEmptyCopy}</p>`
+          : `<p>${t.productNeedsEmpty}</p>`
       }
     </section>`;
 
