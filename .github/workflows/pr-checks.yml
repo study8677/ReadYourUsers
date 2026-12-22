@@ -22,6 +22,7 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - run: npm run test:feedback-focus
       - run: node --check src/site/feedback.js
       - run: npm run site:build
       - name: Verify committed snapshot and historical reports

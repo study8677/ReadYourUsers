@@ -136,6 +136,8 @@ README.zh.md
 npm run build
 npm run site:build
 npm test
+# 使用已安装的 Chrome 离线测试键盘操作（也可将 CHROME_BIN 设为 Chromium 的路径）：
+npm run test:feedback-focus
 ```
 
 ## 友链
