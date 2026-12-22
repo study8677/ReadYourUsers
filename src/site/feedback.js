@@ -98,7 +98,7 @@
       '<div class="source-head">'+t("原始反馈","Source issues")+'<small>'+t("按评论数排序","Most discussed first")+'</small></div>'+items+
       (sorted.length>limit?'<button id="more">'+t("加载更多","Load more")+' ('+(sorted.length-limit)+')</button>':"")+'</section></div>';
     if ($("#unknown")) $("#unknown").onclick=()=>pick("other");
-    $("#order").onchange = e=>{order=e.target.value; selected=""; render()};
+    $("#order").onchange = e=>{order=e.target.value; pick("")};
     $("#mobile-topic").onchange = e=>pick(e.target.value);
     for(const el of results.querySelectorAll("[data-topic]")) el.onclick=()=>pick(el.dataset.topic);
     for(const el of results.querySelectorAll("[data-repo]")) el.onclick=()=>{repo.value=repo.value===el.dataset.repo?"":el.dataset.repo; limit=6; render()};

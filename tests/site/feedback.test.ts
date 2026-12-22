@@ -107,4 +107,97 @@ describe("feedback sample", () => {
     expect(en.els["#results"].innerHTML).toContain("Where do reports overlap?");
     expect(en.els["#results"].innerHTML).not.toContain("Select two different products.");
   });
+
+  it("resets pagination to six rows when reranking switches the selected topic", () => {
+    const script = readFileSync("src/site/feedback.js", "utf8");
+    const makeRows = (topic: string, count: number, uniqueAuthors: boolean, comments: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        repo: "org/a",
+        number: (topic === "a" ? 100 : 200) + idx,
+        title: `Issue ${topic.toUpperCase()} ${idx}`,
+        author: uniqueAuthors ? idx + 1 : 99,
+        comments,
+        open: true,
+        topic,
+        date: "2026-12-10",
+      }));
+
+    const run = (initialSearch = "") => {
+      const focused: number[] = [];
+      const evidenceLinks = () => {
+        const count = (els["#results"].innerHTML.match(/class="evidence"/g) || []).length;
+        return Array.from({ length: count }, (_, idx) => ({ focus: () => focused.push(idx) }));
+      };
+      const els: Record<string, any> = {
+        "#dataset": {
+          textContent: JSON.stringify({
+            lang: "en",
+            compare: false,
+            labels: [
+              { id: "a", title: "Topic A", question: "QA?" },
+              { id: "b", title: "Topic B", question: "QB?" },
+            ],
+          }),
+        },
+        "#filters": { innerHTML: "", onchange: null },
+        "#results": {
+          innerHTML: "",
+          querySelectorAll: (sel: string) => (sel === "a.evidence" ? evidenceLinks() : []),
+        },
+        "#method": { onclick: null },
+        "#sampling": { showModal() {} },
+        ".lang-switch": { search: initialSearch },
+        "#search": { value: "", oninput: null },
+        "#repo": { value: "", onchange: null },
+        "#state": { value: "open", onchange: null, selectedOptions: [{ textContent: "Open" }] },
+        "#reset": { onclick: null },
+        "#order": { onchange: null },
+        "#mobile-topic": { onchange: null },
+        "#more": { onclick: null },
+        "#brief": { onclick: null },
+      };
+      const replaced: string[] = [];
+      const document = { querySelector: (sel: string) => els[sel] ?? null };
+      const window = {
+        feedbackData: {
+          products: [{ repo: "org/a", name: "A" }],
+          issues: [...makeRows("a", 17, true, 1), ...makeRows("b", 17, false, 5)],
+          from: "2026-12-06",
+          to: "2026-12-13",
+        },
+      };
+      const location = { search: initialSearch, protocol: "https:", href: "https://example.test/" };
+      const history = { replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) };
+      new Function("document", "window", "location", "history", "URLSearchParams", script)(
+        document, window, location, history, URLSearchParams,
+      );
+      return { els, replaced, focused, evidenceCount: () => evidenceLinks().length };
+    };
+
+    const app = run();
+    expect(app.els["#results"].innerHTML).toContain("<h2>Topic A</h2>");
+    expect(app.evidenceCount()).toBe(6);
+    expect(app.els["#results"].innerHTML).toContain("Load more (11)");
+
+    app.els["#more"].onclick({ detail: 0 });
+    expect(app.evidenceCount()).toBe(16);
+    expect(app.els["#results"].innerHTML).toContain("Load more (1)");
+    expect(app.focused).toEqual([6]);
+
+    app.els["#order"].onchange({ target: { value: "comments" } });
+    expect(app.els["#results"].innerHTML).toContain("<h2>Topic B</h2>");
+    expect(app.evidenceCount()).toBe(6);
+    expect(app.els["#results"].innerHTML).toContain("Load more (11)");
+    expect(app.replaced.at(-1)).toBe("?state=open&topic=b&order=comments");
+
+    app.els["#more"].onclick({ detail: 0 });
+    expect(app.evidenceCount()).toBe(16);
+    expect(app.els["#results"].innerHTML).toContain("Load more (1)");
+    expect(app.focused).toEqual([6, 6]);
+
+    const shared = run("?order=comments");
+    expect(shared.els["#results"].innerHTML).toContain("<h2>Topic B</h2>");
+    expect(shared.evidenceCount()).toBe(6);
+    expect(shared.replaced.at(-1)).toBe("?state=open&topic=b&order=comments");
+  });
 });
