@@ -72,11 +72,22 @@ describe("comparison retained open sample span", () => {
     const html = view.getHtml();
     expect(html).toContain("2 open issues · 2026-12-13 10:00 UTC – 2026-12-13 14:00 UTC");
     expect(html).not.toContain("08:00 UTC");
-    expect(html).toContain("1 open issues · 2026-12-13 11:30 UTC");
+    expect(html).toContain("1 open issue · 2026-12-13 11:30 UTC");
     expect(html).not.toContain("11:30 UTC – 2026-12-13 11:30 UTC");
 
     view.setSelectors("org/alpha", "org/gamma");
     expect(view.getHtml()).toContain("0 open issues · No open sample");
+  });
+
+  it("omits span when open rows have missing or invalid dates", () => {
+    const view = runComparisonFixture("en", [
+      { repo: "org/alpha", number: 1, date: "", title: "No date", comments: 0, author: "u1", open: true, topic: "bug" },
+      { repo: "org/alpha", number: 2, date: "not-a-date", title: "Bad date", comments: 0, author: "u2", open: true, topic: "bug" },
+      { repo: "org/beta", number: 3, date: "2026-12-13T11:30:00.000Z", title: "Valid", comments: 0, author: "u3", open: true, topic: "bug" },
+    ]);
+    const html = view.getHtml();
+    expect(html).toContain("<small>2 open issues</small>");
+    expect(html).not.toContain("No open sample");
   });
 
   it("renders localized empty state in ZH", () => {
