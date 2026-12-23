@@ -30,7 +30,7 @@ program
   .argument("[repo]", "Repository in owner/repo format")
   .option("--config <path>", "Path to repos.json", "./config/repos.json")
   .option("--data-dir <path>", "Data directory", "./data")
-  .option("--since <date>", "Only fetch issues created after this date (ISO 8601)")
+  .option("--since <date>", "Only fetch issues updated on or after this date (ISO 8601)")
   .option("--max-pages <n>", "Maximum pages to fetch", parseDecimalInt)
   .option("--force", "Ignore cache, re-fetch everything")
   .option("--parallel <n>", "Number of repos to process in parallel", parseDecimalInt, 1)

@@ -90,79 +90,59 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
     since: sinceDate ?? "beginning",
   });
 
-  // ETag freshness check: if we have a cached ETag, test if content changed
-  let currentEtag: string | null = meta?.etag ?? null;
-  if (!force && currentEtag && existingIssues.length > 0) {
+  // GitHub filters by last update, before ordering and pagination. Ask for
+  // the preceding whole second so an update exactly at our cutoff survives
+  // an exclusive API boundary; apply the precise cutoff below.
+  const cutoff = sinceDate ? Date.parse(sinceDate) : NaN;
+  const apiSince = Number.isFinite(cutoff)
+    ? new Date((Math.ceil(cutoff / 1000) - 1) * 1000).toISOString()
+    : undefined;
+  const window = sinceDate ?? null;
+  let currentEtag: string | null = null;
+  let completeWindow: string | null | undefined;
+  let page = 1;
+  let newCount = 0;
+  let updatedCount = 0;
+
+  while (true) {
+    if (maxPages && page > maxPages) break;
+
+    logger.debug(`Fetching page ${page}`, { repo, page });
+
+    // A first-page validator cannot certify later pages or a different window.
+    const validator = page === 1 && existingIssues.length && meta?.etag_complete_since === window
+      ? meta.etag : null;
+    let response;
     try {
-      const probe = await octokit.issues.listForRepo({
+      response = await octokit.issues.listForRepo({
         owner,
         repo: repoName,
         state: "all",
         sort: "created",
         direction: "desc",
-        per_page: 1,
-        page: 1,
-        headers: { "If-None-Match": currentEtag },
+        since: apiSince,
+        per_page: GITHUB_PER_PAGE,
+        page,
+        ...(validator && { headers: { "If-None-Match": validator } }),
       });
-      // Update ETag from response
-      currentEtag = (probe.headers.etag as string) ?? null;
-    } catch (error: unknown) {
-      if (isNotModified(error)) {
-        logger.info(`ETag match — no changes for ${repo}, using cache`);
-        return {
-          repo,
-          totalFetched: existingIssues.length,
-          newIssues: 0,
-          updatedIssues: 0,
-          cachedPath: issuesPath,
-        };
-      }
-      // Other errors: fall through to normal fetch
-      logger.debug("ETag probe failed, proceeding with full fetch", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-
-  let page = 1;
-  let newCount = 0;
-  let updatedCount = 0;
-  let keepGoing = true;
-
-  while (keepGoing) {
-    if (maxPages && page > maxPages) break;
-
-    logger.debug(`Fetching page ${page}`, { repo, page });
-
-    const response = await octokit.issues.listForRepo({
-      owner,
-      repo: repoName,
-      state: "all",
-      sort: "created",
-      direction: "desc",
-      per_page: GITHUB_PER_PAGE,
-      page,
-    });
-
-    if (page === 1 && response.headers.etag) {
-      currentEtag = response.headers.etag;
+    } catch (error) {
+      if (!validator || !isNotModified(error)) throw error;
+      logger.info(`ETag match — no changes for ${repo}, using cache`);
+      return { repo, totalFetched: existingIssues.length, newIssues: 0, updatedIssues: 0, cachedPath: issuesPath };
     }
 
     const items = response.data;
+    if (page === 1) {
+      currentEtag = response.headers.etag ?? null;
+      if (items.length < GITHUB_PER_PAGE) completeWindow = window;
+    }
     if (items.length === 0) break;
 
     for (const item of items) {
       // Skip pull requests
       if (item.pull_request) continue;
 
-      // Check if we've gone past our since window
-      if (sinceDate && new Date(item.created_at) < new Date(sinceDate)) {
-        // Check if this issue was updated after since date
-        if (new Date(item.updated_at) < new Date(sinceDate)) {
-          keepGoing = false;
-          break;
-        }
-      }
+      if (Date.parse(item.updated_at) < cutoff) continue;
 
       const issue: RawIssue = {
         id: item.id,
@@ -230,6 +210,7 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
   const newMeta: RepoCacheMeta = {
     repo,
     etag: currentEtag,
+    etag_complete_since: completeWindow,
     last_fetched: new Date().toISOString(),
     total_issues: allIssues.length,
     oldest_created_at: allIssues.length > 0 ? allIssues[allIssues.length - 1].created_at : null,
