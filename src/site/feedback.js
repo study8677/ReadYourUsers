@@ -26,6 +26,13 @@
   const repoLabel = t("选择产品","Select product");
   const issueLabel = t("条反馈","issues");
   if (compare) {
+    if (names.size === 1) {
+      const repo = products[0].repo;
+      remember({a:repo,b:repo});
+      results.innerHTML = '<p class="empty">'+t("这个样本只有一个产品，无法对比。","This sample has only one product, so there is nothing to compare.")+
+        ' <a href="../index.html?repo='+encodeURIComponent(repo)+'&amp;state=all">'+t("查看该产品的反馈","Browse this product’s feedback")+'</a></p>';
+      return;
+    }
     controls.innerHTML = '<label>'+t("产品 A","Product A")+'<select id="a">'+options()+'</select></label><span>vs</span><label>'+t("产品 B","Product B")+'<select id="b">'+options()+'</select></label>';
     const a = $("#a"), b = $("#b");
     a.value = names.has(params.get("a")) ? params.get("a") : names.has("anthropics/claude-code") ? "anthropics/claude-code" : products[0].repo;
@@ -50,6 +57,15 @@
           const pct = Math.round(g.length/columns[j].rows.length*100);
           return '<a href="../index.html?repo='+encodeURIComponent(columns[j].repo)+'&topic='+topic.id+'"><span>'+g.length+' · '+pct+'%</span><i style="width:'+pct+'%"></i></a>';
         }).join("")+'</div>').join("")+'</section>';
+    }
+    // Resolve a tie only on initial load. A deliberately equal pair is still valid input.
+    if (a.value === b.value) {
+      const explicitA = names.has(params.get("a")), explicitB = names.has(params.get("b"));
+      if (!explicitA && (explicitB || b.value === "openai/codex")) {
+        a.value = products.find(p => p.repo !== b.value).repo;
+      } else if (!explicitB) {
+        b.value = products.findLast(p => p.repo !== a.value).repo;
+      }
     }
     controls.onchange = renderComparison;
     renderComparison();
