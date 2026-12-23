@@ -63,7 +63,7 @@
   search.value = params.get("q")||"";
   const sortNames = {people:t("提报账号","Reporters"),reach:t("产品数","Products"),total:t("反馈数","Issues"),comments:t("评论数","Comments")};
   const requestedOrder = params.get("order");
-  let selected = params.get("topic"), order = Object.hasOwn(sortNames, requestedOrder) ? requestedOrder : "people", limit = 6;
+  let selected = topics.find(topic=>topic.id===params.get("topic"))?.id, order = Object.hasOwn(sortNames, requestedOrder) ? requestedOrder : "people", limit = 6;
   function render() {
     const q = search.value.toLowerCase().trim();
     const matchedTopics = topics.filter(topic => topic.title.toLowerCase().includes(q)).map(topic => topic.id);
@@ -75,10 +75,19 @@
       return {...topic, group, ...counts(group)};
     }).filter(g=>g.total).sort((a,b)=>Number(a.id==="other")-Number(b.id==="other") || b[order]-a[order] || b.reach-a.reach);
     const unknown = ranked.find(g=>g.id==="other")?.total || 0;
-    const active = ranked.find(g=>g.id===selected) || ranked[0];
-    selected = active?.id;
+    const active = selected ? ranked.find(g=>g.id===selected) : ranked[0];
+    if (active) selected = active.id;
     remember({repo:repo.value,state:state.value,q,topic:selected,order:order === "people" ? "" : order});
     if(!active) {
+      const unavailable = topics.find(topic=>topic.id===selected);
+      if (unavailable) {
+        results.innerHTML = '<section class="empty"><h2>'+esc(unavailable.title)+'</h2><p>'+
+          t("这个主题没有符合筛选条件的反馈。你可以重置筛选。","No issues match this topic with the current filters. You can reset the filters.")+'</p>'+
+          (ranked.length ? '<label>'+t("查看其他主题","Explore another topic")+' <select id="available-topic"><option value="" disabled selected>'+
+            t("选择主题","Select topic")+'</option>'+ranked.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.title)+'</option>').join("")+'</select></label>' : "")+'</section>';
+        if (ranked.length) $("#available-topic").onchange = e=>pick(e.target.value);
+        return;
+      }
       results.innerHTML = '<p class="empty">'+t("没有符合条件的反馈。请更换产品或重置筛选。","No matches. Try another product or reset filters.")+'</p>';
       return;
     }

@@ -141,3 +141,51 @@ for (const lang of ["en", "zh"] as const) {
     }
   });
 }
+
+test("shared feedback links keep a known topic even when its issues no longer match", async () => {
+  const page = await browser.newPage();
+  try {
+    await serveFeedback(page, { ...sample, issues: [
+      { ...issues[0], topic: "setup" },
+      { ...issues[1], topic: "access", open: true },
+      { ...issues[2], topic: "access", open: true },
+    ] });
+    const base = "https://feedback.test/en/index.html?repo=example%2Fwidget&topic=setup";
+    const currentTopic = () => new URL(page.url()).searchParams.get("topic");
+    await page.goto(base);
+    for (const [title, message] of [
+      ["Setup, launch & upgrades", "No issues match this topic"],
+      ["安装、启动与升级", "没有符合筛选条件的反馈"],
+    ]) {
+      assert.equal(currentTopic(), "setup");
+      const empty = await page.locator("#results .empty").textContent();
+      assert.ok(empty?.includes(title) && empty.includes(message));
+      assert.equal(await page.locator("a.evidence").count(), 0);
+      assert.equal(new URL(await page.locator(".lang-switch").evaluate(el => (el as HTMLAnchorElement).href)).searchParams.get("topic"), "setup");
+      await page.locator(".lang-switch").click();
+    }
+    await page.locator("#available-topic").selectOption("access");
+    assert.equal(currentTopic(), "access");
+    assert.equal(await page.locator("a.evidence").count(), 2);
+
+    // All issues are filtered out: explain the shared topic and leave Reset usable.
+    await page.goto(base + "&q=missing");
+    assert.equal(currentTopic(), "setup");
+    assert.match(await page.locator("#results .empty").innerText(), /Setup, launch & upgrades/);
+    assert.equal(await page.locator("#available-topic").count(), 0);
+    await page.locator("#reset").click();
+    assert.equal(currentTopic(), "access");
+
+    // With both topics available, only a valid explicit topic overrides the ranking.
+    for (const [suffix, expected] of [["&topic=setup", "setup"], ["", "access"], ["&topic=bogus", "access"]]) {
+      await page.goto("https://feedback.test/en/index.html?state=all" + suffix);
+      assert.equal(currentTopic(), expected);
+      assert.equal(await page.locator("[data-topic][aria-pressed=true]").getAttribute("data-topic"), expected);
+    }
+    await page.goto("https://feedback.test/en/index.html?state=all&topic=setup");
+    await page.locator("#order").selectOption("total");
+    assert.equal(currentTopic(), "access");
+  } finally {
+    await page.close();
+  }
+});
