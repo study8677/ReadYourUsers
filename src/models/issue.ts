@@ -32,6 +32,8 @@ export interface RawIssue {
 export interface RepoCacheMeta {
   repo: string;
   etag: string | null;
+  /** Window covered in full by the tagged first page (null for no cutoff). */
+  etag_complete_since?: string | null;
   last_fetched: string;
   total_issues: number;
   oldest_created_at: string | null;
