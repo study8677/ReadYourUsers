@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium, type Browser, type Page } from "playwright-core";
 import type { Feedback } from "../../src/pipeline/feedback.js";
@@ -103,3 +103,41 @@ test("topic ranking survives shared links, reloads and language switches", async
     await page.close();
   }
 });
+
+for (const lang of ["en", "zh"] as const) {
+  test(`${lang}: keyboard ranking changes keep focus on the order selector`, async () => {
+    const page = await browser.newPage();
+    try {
+      await serveFeedback(page, { ...sample, issues: [
+        { ...issues[0], topic: "access" }, { ...issues[1], topic: "access" },
+        { ...issues[2], topic: "setup", comments: 20 },
+        { ...issues[3], topic: "setup", open: true },
+      ] });
+      await page.goto(`https://feedback.test/${lang}/index.html?repo=example%2Fwidget&state=closed&q=example&topic=access`);
+      const order = page.locator("#order");
+      const selectedTopic = page.locator("[data-topic][aria-pressed=true]");
+      await order.focus();
+      assert.equal(await page.evaluate(() => document.activeElement?.id), "order");
+
+      // First arrow-key change.
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await order.inputValue(), "reach");
+      assert.equal(await page.evaluate(() => document.activeElement?.id), "order");
+
+      // Second arrow-key change operates the same control.
+      await page.keyboard.press("ArrowDown");
+      assert.equal(await order.inputValue(), "total");
+      assert.equal(await page.evaluate(() => document.activeElement?.id), "order");
+
+      // Preserve topic selection, filters, and URL persistence.
+      assert.equal(await page.locator("#repo").inputValue(), repo);
+      assert.equal(await page.locator("#state").inputValue(), "closed");
+      assert.equal(await page.locator("#search").inputValue(), "example");
+      assert.equal(await selectedTopic.getAttribute("data-topic"), "access");
+      assert.equal(new URL(page.url()).searchParams.get("order"), "total");
+      assert.equal(new URL(page.url()).searchParams.get("topic"), "access");
+    } finally {
+      await page.close();
+    }
+  });
+}
