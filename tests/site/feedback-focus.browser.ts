@@ -27,7 +27,9 @@ async function serveFeedback(page: Page, data: Feedback) {
     const path = new URL(route.request().url()).pathname;
     switch (path) {
       case "/en/index.html":
-      case "/zh/index.html": return route.fulfill({ contentType: "text/html", body: feedbackPage(path === "/en/index.html" ? "en" : "zh", data) });
+      case "/zh/index.html":
+      case "/en/compare/index.html":
+      case "/zh/compare/index.html": return route.fulfill({ contentType: "text/html", body: feedbackPage(path.startsWith("/en/") ? "en" : "zh", data, path.includes("/compare/")) });
       case "/assets/feedback-data.js": return route.fulfill({ contentType: "text/javascript", body: `window.feedbackData=${JSON.stringify(data)};` });
       case "/assets/feedback.js": return route.fulfill({ path: "src/site/feedback.js" });
       case "/assets/style.css": return route.fulfill({ path: "src/site/feedback.css" });
@@ -185,6 +187,50 @@ test("shared feedback links keep a known topic even when its issues no longer ma
     await page.goto("https://feedback.test/en/index.html?state=all&topic=setup");
     await page.locator("#order").selectOption("total");
     assert.equal(currentTopic(), "access");
+  } finally {
+    await page.close();
+  }
+});
+
+const claude = "anthropics/claude-code", codex = "openai/codex", other = "example/other";
+for (const [label, repos, query, expected] of [
+  ["only Claude Code", [other, claude], "", [claude, other]],
+  ["only Codex", [codex, other], "", [other, codex]],
+  ["both preferred products", [codex, other, claude], "", [claude, codex]],
+  ["no preferred product", [other, "example/middle", repo], "", [other, repo]],
+  ["shared A only", [codex, other], "?a=" + codex, [codex, other]],
+  ["valid B with an unknown A", [other, claude], "?a=missing&b=" + claude, [other, claude]],
+] as const) {
+  test(`comparison defaults: ${label}`, async () => {
+    const page = await browser.newPage();
+    try {
+      await serveFeedback(page, { ...sample, sampled: repos.length,
+        products: repos.map(repo => ({ repo, name: repo })),
+        issues: repos.map(repo => ({ ...issues[0], repo, open: true })),
+      });
+      await page.goto("https://feedback.test/en/compare/index.html" + query);
+      assert.deepEqual(await Promise.all(["#a", "#b"].map(id => page.locator(id).inputValue())), expected);
+      assert.equal(await page.locator("#results .matrix").count(), 1);
+      const params = new URL(page.url()).searchParams;
+      assert.deepEqual([params.get("a"), params.get("b")], expected);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+test("single-product comparison links to the sampled feedback in both languages", async () => {
+  const page = await browser.newPage();
+  try {
+    await serveFeedback(page, { ...sample, sampled: 1, products: [{ repo, name: "Widget" }], issues });
+    for (const [lang, explanation] of [["en", "only one product"], ["zh", "只有一个产品"]]) {
+      await page.goto(`https://feedback.test/${lang}/compare/index.html`);
+      const empty = page.locator("#results .empty");
+      assert.ok((await empty.innerText()).includes(explanation));
+      await empty.getByRole("link").click();
+      assert.equal(new URL(page.url()).pathname, `/${lang}/index.html`);
+      assert.ok(await page.locator("a.evidence").count() > 0);
+    }
   } finally {
     await page.close();
   }
