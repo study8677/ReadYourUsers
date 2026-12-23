@@ -53,8 +53,25 @@ for (const lang of ["en", "zh"] as const) {
         assert.equal(await page.locator("#state").inputValue(), "closed");
         assert.equal(await page.locator("#search").inputValue(), "example");
         assert.equal(await page.locator("[data-topic][aria-pressed=true]").getAttribute("data-topic"), "other");
-      }
-      assert.equal(await page.locator("#more").count(), 0);
+    }
+    assert.equal(await page.locator("#more").count(), 0);
+  } finally {
+    await page.close();
+  }
+});
+}
+
+for (const lang of ["en", "zh"] as const) {
+  test(`${lang}: changing ranking order keeps keyboard focus on #order`, async () => {
+    const page = await browser.newPage();
+    try {
+      await serveFeedback(page, sample);
+      await page.goto(`https://feedback.test/${lang}/index.html`);
+      const rank = page.locator("#order");
+      await rank.focus();
+      await rank.press("ArrowDown");
+      assert.equal(await rank.inputValue(), "reach");
+      assert.equal(await page.evaluate(() => document.activeElement?.id), "order");
     } finally {
       await page.close();
     }
