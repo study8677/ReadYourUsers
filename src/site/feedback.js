@@ -27,19 +27,36 @@
   const repoLabel = t("选择产品","Select product");
   const issueLabel = t("条反馈","issues");
   if (compare) {
-    if (names.size === 1) {
+    const requestedA = params.get("a"), requestedB = params.get("b");
+    const missing = repo => Boolean(repo) && !names.has(repo);
+    const hasMissing = missing(requestedA) || missing(requestedB);
+    if (names.size === 0 && !hasMissing) {
+      results.innerHTML = '<p class="empty">'+t("当前样本没有产品，无法对比。","No products are available in this sample.")+'</p>';
+      return;
+    }
+    if (names.size === 1 && !hasMissing) {
       const repo = products[0].repo;
       remember({a:repo,b:repo});
       results.innerHTML = '<p class="empty">'+t("这个样本只有一个产品，无法对比。","This sample has only one product, so there is nothing to compare.")+
         ' <a href="../index.html?repo='+encodeURIComponent(repo)+'&amp;state=all">'+t("查看该产品的反馈","Browse this product’s feedback")+'</a></p>';
       return;
     }
-    controls.innerHTML = '<label>'+t("产品 A","Product A")+'<select id="a">'+options()+'</select></label><span>vs</span><label>'+t("产品 B","Product B")+'<select id="b">'+options()+'</select></label>';
+    const comparisonOptions = requested => (missing(requested)
+      ? '<option value="'+esc(requested)+'" disabled>'+esc(requested)+' ('+t("不在当前样本","Unavailable in this sample")+')</option>' : '') + options();
+    controls.innerHTML = '<label>'+t("产品 A","Product A")+'<select id="a">'+comparisonOptions(requestedA)+'</select></label><span>vs</span><label>'+t("产品 B","Product B")+'<select id="b">'+comparisonOptions(requestedB)+'</select></label>';
     const a = $("#a"), b = $("#b");
-    a.value = names.has(params.get("a")) ? params.get("a") : names.has("anthropics/claude-code") ? "anthropics/claude-code" : products[0].repo;
-    b.value = names.has(params.get("b")) ? params.get("b") : names.has("openai/codex") ? "openai/codex" : products.at(-1).repo;
+    // An explicitly requested product is the identity of a shared comparison.
+    a.value = requestedA || (names.has("anthropics/claude-code") ? "anthropics/claude-code" : products[0]?.repo || "");
+    b.value = requestedB || (names.has("openai/codex") ? "openai/codex" : products.at(-1)?.repo || "");
     function renderComparison() {
       remember({a:a.value,b:b.value});
+      const unavailable = [...new Set([a.value,b.value].filter(missing))];
+      if (unavailable.length) {
+        results.innerHTML = '<section class="empty"><h2>'+t("所选产品不在当前样本","Selected product unavailable in this sample")+'</h2><p>'+
+          unavailable.map(esc).join(" · ")+'</p><p>'+
+          t("请从上方选择其他产品，或保留原对比链接。","Choose a replacement above, or keep the original comparison link.")+'</p></section>';
+        return;
+      }
       if (a.value===b.value) {
         results.innerHTML = '<p class="empty">'+t("请选择两个不同的产品。","Select two different products.")+'</p>';
         return;
@@ -60,8 +77,8 @@
         }).join("")+'</div>').join("")+'</section>';
     }
     // Resolve a tie only on initial load. A deliberately equal pair is still valid input.
-    if (a.value === b.value) {
-      const explicitA = names.has(params.get("a")), explicitB = names.has(params.get("b"));
+    if (!hasMissing && a.value === b.value) {
+      const explicitA = Boolean(requestedA), explicitB = Boolean(requestedB);
       if (!explicitA && (explicitB || b.value === "openai/codex")) {
         a.value = products.find(p => p.repo !== b.value).repo;
       } else if (!explicitB) {

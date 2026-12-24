@@ -106,6 +106,28 @@ describe("feedback sample", () => {
     expect(en.els[".lang-switch"].search).toBe("a=org%2Fa&b=org%2Fc");
     expect(en.els["#results"].innerHTML).toContain("Where do reports overlap?");
     expect(en.els["#results"].innerHTML).not.toContain("Select two different products.");
+
+    // A shared comparison is a specific research subject, even when a product disappears.
+    const missingPair = "?a=org%2Fgone&b=org%2Fb";
+    const unavailable = runCompare("en", missingPair);
+    expect(unavailable.replaced.at(-1)).toBe(missingPair);
+    expect(unavailable.els[".lang-switch"].search).toBe(missingPair.slice(1));
+    expect(unavailable.els["#a"].value).toBe("org/gone");
+    expect(unavailable.els["#results"].innerHTML).toContain("org/gone");
+    expect(unavailable.els["#results"].innerHTML).not.toContain('class="matrix"');
+    expect(unavailable.els["#filters"].innerHTML).toContain('value="org/gone"');
+    unavailable.els["#b"].value = "org/c";
+    unavailable.els["#filters"].onchange();
+    expect(unavailable.replaced.at(-1)).toBe("?a=org%2Fgone&b=org%2Fc");
+
+    const missingZh = runCompare("zh", "?" + unavailable.els[".lang-switch"].search);
+    expect(missingZh.els["#results"].innerHTML).toContain("org/gone");
+    expect(missingZh.els["#results"].innerHTML).toContain("不在当前样本");
+    expect(missingZh.els["#a"].value).toBe("org/gone");
+    missingZh.els["#a"].value = "org/a";
+    missingZh.els["#filters"].onchange();
+    expect(missingZh.replaced.at(-1)).toBe("?a=org%2Fa&b=org%2Fc");
+    expect(missingZh.els["#results"].innerHTML).toContain('class="matrix"');
   });
 
   it("resets pagination to six rows when reranking switches the selected topic", () => {
