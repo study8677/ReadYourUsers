@@ -351,37 +351,37 @@ function subClusterByNeedSimilarity(
   analyses: IssueAnalysis[],
   threshold: number
 ): PreCluster[] {
-  const clusters: PreCluster[] = [];
+  // Connected components of the similarity graph (single-linkage), so the
+  // result does not depend on input order: a candidate rejected early can
+  // still join through a member added later (#38).
   const assigned = new Set<number>();
+  const clusters: PreCluster[] = [];
 
   for (let i = 0; i < analyses.length; i++) {
     if (assigned.has(i)) continue;
+    const members: number[] = [];
+    const queue = [i];
     assigned.add(i);
-
-    const cluster: IssueAnalysis[] = [analyses[i]];
-    const clusterNeeds: string[] = [analyses[i].normalized_need];
-
-    for (let j = i + 1; j < analyses.length; j++) {
-      if (assigned.has(j)) continue;
-
-      // Check similarity against any need already in the cluster
-      const sim = Math.max(
-        ...clusterNeeds.map((need) =>
-          textSimilarity(need, analyses[j].normalized_need)
-        )
-      );
-
-      if (sim >= threshold) {
-        assigned.add(j);
-        cluster.push(analyses[j]);
-        clusterNeeds.push(analyses[j].normalized_need);
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      members.push(current);
+      for (let j = 0; j < analyses.length; j++) {
+        if (assigned.has(j)) continue;
+        const sim = textSimilarity(
+          analyses[current].normalized_need,
+          analyses[j].normalized_need
+        );
+        if (sim >= threshold) {
+          assigned.add(j);
+          queue.push(j);
+        }
       }
     }
-
+    members.sort((a, b) => a - b);
     clusters.push({
       tag,
-      needs: clusterNeeds,
-      analyses: cluster,
+      needs: members.map((m) => analyses[m].normalized_need),
+      analyses: members.map((m) => analyses[m]),
     });
   }
 
