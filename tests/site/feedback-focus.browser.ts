@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium, type Browser, type Page } from "playwright-core";
 import type { Feedback } from "../../src/pipeline/feedback.js";
@@ -274,3 +274,45 @@ test("single-product comparison links to the sampled feedback in both languages"
     await page.close();
   }
 });
+
+for (const lang of ["en", "zh"] as const) {
+  test(`${lang}: a missing feedback product never falls back to all products`, async () => {
+    const page = await browser.newPage();
+    try {
+      await serveFeedback(page, sample);
+      const base = `https://feedback.test/${lang}/index.html`;
+      const filters = { state: "closed", q: "example", topic: "other", order: "comments" };
+      const requested = { repo: "example/<gone>", ...filters };
+      await page.goto(base + "?" + new URLSearchParams(requested));
+      const product = page.locator("#repo");
+      const evidence = page.locator(".evidence");
+      assert.equal(await evidence.count(), 0);
+      assert.equal(await product.inputValue(), requested.repo);
+      const message = await page.locator("#results").innerText();
+      assert.ok(message.includes(requested.repo));
+      assert.ok(message.includes(lang === "zh" ? "不在当前样本" : "Unavailable in this sample"));
+      assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), requested);
+      const target = await page.locator(".lang-switch").evaluate((a: HTMLAnchorElement) => a.href);
+      assert.deepEqual(Object.fromEntries(new URL(target).searchParams), requested);
+      await page.goto(target);
+      assert.equal(await product.inputValue(), requested.repo);
+      assert.equal(await evidence.count(), 0);
+
+      await product.selectOption("example/other");
+      assert.equal(await evidence.count(), 1);
+      assert.deepEqual(Object.fromEntries(new URL(page.url()).searchParams), { ...filters, repo: "example/other" });
+      await page.goto(target);
+      await page.click("#reset");
+      assert.equal(new URL(page.url()).searchParams.has("repo"), false);
+      assert.equal(await evidence.count(), 1);
+
+      await page.goto(base + "?" + new URLSearchParams(filters));
+      assert.equal(await product.inputValue(), "");
+      assert.equal(await evidence.count(), 6);
+      await page.goto(base + "?" + new URLSearchParams({ repo: "example/other", ...filters }));
+      assert.equal(await evidence.count(), 1);
+    } finally {
+      await page.close();
+    }
+  });
+}
