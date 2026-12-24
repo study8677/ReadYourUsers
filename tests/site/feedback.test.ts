@@ -200,4 +200,58 @@ describe("feedback sample", () => {
     expect(shared.evidenceCount()).toBe(6);
     expect(shared.replaced.at(-1)).toBe("?state=open&topic=b&order=comments");
   });
+
+  it("matches topic titles in both languages and shows only the current one", () => {
+    const script = readFileSync("src/site/feedback.js", "utf8");
+    const data = collectFeedback([{ repo: "org/a", name: "A", issues: [
+      issue(1, { title: "SSO returns 401" }),
+      issue(2, { title: "Different subject" }),
+    ] }], date);
+    const run = (lang: "en" | "zh", initialSearch: string) => {
+      const page = feedbackPage(lang, data);
+      const dataset = page.match(/<script id="dataset" type="application\/json">(.*?)<\/script>/s)![1];
+      const els: Record<string, any> = {
+        "#dataset": { textContent: dataset },
+        "#filters": { innerHTML: "" },
+        "#results": { innerHTML: "", querySelectorAll: () => [] },
+        ".lang-switch": { search: "" },
+        "#repo": { value: "" },
+        "#state": { value: "open" },
+      };
+      for (const id of ["#method", "#sampling", "#search", "#reset", "#order", "#mobile-topic", "#brief"]) {
+        els[id] = { value: "" };
+      }
+      const document = { querySelector: (sel: string) => els[sel] ?? null };
+      const location = { search: initialSearch, protocol: "https:" };
+      new Function("document", "window", "location", "history", "URLSearchParams", script)(
+        document, { feedbackData: data }, location, { replaceState() {} }, URLSearchParams,
+      );
+      const html: string = els["#results"].innerHTML;
+      return {
+        html,
+        next: "?" + els[".lang-switch"].search,
+        numbers: [...html.matchAll(/<\/b> #(\d+) /g)].map(m => Number(m[1])),
+      };
+    };
+    const search = (q: string) => "?" + new URLSearchParams({ repo: "org/a", state: "all", q });
+
+    for (const [from, to] of [["zh", "en"], ["en", "zh"]] as const) {
+      for (const [q, number] of [["登录", 1], ["authentication", 1], ["SSO", 1], ["未归类", 2], ["unclassified", 2]] as const) {
+        const first = run(from, search(q));
+        const second = run(to, first.next);
+        expect(first.numbers, `${from} ${q}`).toEqual([number]);
+        expect(second.numbers, `${from} to ${to} ${q}`).toEqual([number]);
+        expect(second.next).toBe(first.next);
+        expect(Object.fromEntries(new URLSearchParams(second.next))).toMatchObject({ repo: "org/a", state: "all", q: q.toLowerCase() });
+      }
+      expect(run(from, search("no such words")).numbers).toEqual([]);
+    }
+
+    const en = run("en", search("登录")).html;
+    expect(en).toContain("<h2>Sign-in & authentication</h2>");
+    expect(en).not.toContain("登录与身份认证");
+    const zh = run("zh", search("authentication")).html;
+    expect(zh).toContain("<h2>登录与身份认证</h2>");
+    expect(zh).not.toContain("Sign-in & authentication");
+  });
 });

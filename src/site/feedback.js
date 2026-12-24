@@ -13,7 +13,7 @@
     total: rows.length,
     comments: rows.reduce((n,i) => n+i.comments,0),
   });
-  const topics = [...labels,{id:"other",title:t("未归类","Unclassified"),question:t("先阅读原帖，找出可以用同一步骤复现的问题。","Check which reports share the same steps to reproduce.")}];
+  const topics = [...labels,{id:"other",title:t("未归类","Unclassified"),alias:t("Unclassified","未归类"),question:t("先阅读原帖，找出可以用同一步骤复现的问题。","Check which reports share the same steps to reproduce.")}];
   const options = () => [...products].sort((a,b)=>a.name.localeCompare(b.name))
     .map(p=>'<option value="'+esc(p.repo)+'">'+esc(p.name)+'</option>').join("");
   const controls = $("#filters"), results = $("#results");
@@ -82,7 +82,7 @@
   let selected = topics.find(topic=>topic.id===params.get("topic"))?.id, order = Object.hasOwn(sortNames, requestedOrder) ? requestedOrder : "people", limit = 6;
   function render() {
     const q = search.value.toLowerCase().trim();
-    const matchedTopics = topics.filter(topic => topic.title.toLowerCase().includes(q)).map(topic => topic.id);
+    const matchedTopics = topics.filter(topic => [topic.title,topic.alias].join("\n").toLowerCase().includes(q)).map(topic => topic.id);
     const rows = issues.filter(i => (!repo.value || i.repo===repo.value) &&
       (state.value==="all" || i.open===(state.value==="open")) &&
       (!q || matchedTopics.includes(i.topic) || [i.title,names.get(i.repo),i.repo,"#"+i.number].join(" ").toLowerCase().includes(q)));
