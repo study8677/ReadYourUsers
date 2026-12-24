@@ -37,6 +37,13 @@
     const a = $("#a"), b = $("#b");
     a.value = names.has(params.get("a")) ? params.get("a") : names.has("anthropics/claude-code") ? "anthropics/claude-code" : products[0].repo;
     b.value = names.has(params.get("b")) ? params.get("b") : names.has("openai/codex") ? "openai/codex" : products.at(-1).repo;
+    const formatUtc = ms => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+    const sampleSpan = rows => {
+      const times = rows.map(i => Date.parse(i.date)).filter(Number.isFinite).sort((x, y) => x - y);
+      if (!times.length) return rows.length ? "" : t("无未关闭样本", "No open sample");
+      const earliest = formatUtc(times[0]), latest = formatUtc(times.at(-1));
+      return earliest === latest ? earliest : earliest + " – " + latest;
+    };
     function renderComparison() {
       remember({a:a.value,b:b.value});
       if (a.value===b.value) {
@@ -51,7 +58,7 @@
           b.groups.flat().length-a.groups.flat().length);
       results.innerHTML = '<section class="matrix"><h2>'+t("两边都在提什么？","Where do reports overlap?")+'</h2><p>'+
         t("先看两边都有的主题。横条表示该主题占各自未关闭样本的比例，点击数字查看原帖。","Shared themes come first. Bars show each topic’s share of that product’s open sample. Click a count to inspect the issues.")+
-        '</p><div class="pair pair-head"><span>'+t("主题","Topic")+'</span>'+columns.map(c=>'<strong>'+esc(names.get(c.repo))+'<small>'+c.rows.length+' '+t("条未关闭","open issues")+'</small></strong>').join("")+'</div>'+
+        '</p><div class="pair pair-head"><span>'+t("主题","Topic")+'</span>'+columns.map(c=>{const span=sampleSpan(c.rows);const count=c.rows.length+' '+t("条未关闭",c.rows.length===1?"open issue":"open issues");return '<strong>'+esc(names.get(c.repo))+'<small>'+count+(span?' · '+span:'')+'</small></strong>';}).join("")+'</div>'+
         compared.map(({topic,groups})=>'<div class="pair"><b>'+topic.title+'</b>'+groups.map((g,j)=>{
           if (!g.length) return '<span>—</span>';
           const pct = Math.round(g.length/columns[j].rows.length*100);
