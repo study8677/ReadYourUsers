@@ -21,6 +21,20 @@ describe("feedback sample", () => {
     expect(JSON.stringify(data)).not.toMatch(/private-|31777/);
   });
 
+  it("keeps generic application windows out of the Windows topic", () => {
+    const topicOf = (title: string) => topics.find(([, pattern]) => pattern.test(title))?.[0] ?? "other";
+    expect(["Switch between two editor windows on macOS", "Restore multiple windows on Linux"].map(topicOf))
+      .toEqual(["other", "other"]);
+    expect(["Cannot open two windows on Windows 11", "WSL2 path mismatch", "Win32 path mismatch", "PowerShell path mismatch", "windows build fails", "WINDOWS 10 laptop", "users on Linux and windows report problems"].map(topicOf))
+      .toEqual(["windows", "windows", "windows", "windows", "windows", "windows", "windows"]);
+  });
+
+  it("keeps capitalized Windows OS mentions after application-window qualifiers in the Windows topic", () => {
+    const topicOf = (title: string) => topics.find(([, pattern]) => pattern.test(title))?.[0] ?? "other";
+    expect(["Open Windows Terminal from the menu", "Blank screen on a new Windows 11 PC", "Both Windows and Linux show blank text", "Open Windows Settings"].map(topicOf))
+      .toEqual(["windows", "windows", "windows", "windows"]);
+  });
+
   it("keeps untrusted issue titles out of inline page markup", () => {
     const data = collectFeedback([{repo:"a/b",name:"Demo",issues:[
       issue(1,{title:"</script><script>alert(1)</script> contact user@example.org"}),
