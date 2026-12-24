@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RepoConfig } from "../../src/config/repos.js";
 import type { RepoAggregation } from "../../src/models/cluster.js";
 import { buildCrossProductSummary } from "../../src/pipeline/cross-product.js";
@@ -280,5 +280,90 @@ describe("writeCrossProductSummary", () => {
     expect(artifact?.products.map((product) => product.slug)).toEqual([
       "openai-codex",
     ]);
+  });
+});
+
+describe("buildCrossProductSummaryWithLlm", () => {
+  afterEach(() => {
+    vi.doUnmock("../../src/llm/client.js");
+    vi.resetModules();
+  });
+
+  function makeProduct(
+    repo: string,
+    displayName: string,
+    categories: string[]
+  ): { config: RepoConfig; aggregation: RepoAggregation } {
+    return {
+      config: {
+        repo,
+        display_name: displayName,
+        category: "AI Coding Assistant",
+        include_in_homepage: true,
+        weight: 1,
+      },
+      aggregation: {
+        ...baseAggregation,
+        repo,
+        display_name: displayName,
+        clusters: categories.map((category, index) => ({
+          ...baseAggregation.clusters[0],
+          cluster_id: `${repo}-${index}`,
+          title: `${displayName} ${category}`,
+          category,
+          repos_affected: [repo],
+        })),
+      },
+    };
+  }
+
+  it("does not mark a category shared by both products as unique when semantic themes are returned", async () => {
+    vi.resetModules();
+    vi.doMock("../../src/llm/client.js", () => ({
+      callStructured: vi.fn().mockResolvedValue({
+        shared_themes: [
+          {
+            theme: "Faster indexing",
+            products: ["Product A", "Product B"],
+            description: "Both products have indexing speed requests",
+          },
+        ],
+      }),
+    }));
+
+    const { buildCrossProductSummaryWithLlm } = await import(
+      "../../src/pipeline/cross-product.js"
+    );
+    const productA = makeProduct("org/product-a", "Product A", ["perf", "docs"]);
+    const productB = makeProduct("org/product-b", "Product B", ["speed"]);
+
+    const summary = await buildCrossProductSummaryWithLlm([productA, productB]);
+
+    expect(summary.sharedThemes).toEqual(["faster indexing"]);
+    expect(summary.uniqueThemes).toEqual({
+      "org-product-a": ["documentation"],
+      "org-product-b": [],
+    });
+  });
+
+  it("falls back to normalized category matching when semantic matching fails", async () => {
+    vi.resetModules();
+    vi.doMock("../../src/llm/client.js", () => ({
+      callStructured: vi.fn().mockRejectedValue(new Error("offline")),
+    }));
+
+    const { buildCrossProductSummaryWithLlm } = await import(
+      "../../src/pipeline/cross-product.js"
+    );
+    const productA = makeProduct("org/product-a", "Product A", ["perf", "docs"]);
+    const productB = makeProduct("org/product-b", "Product B", ["speed"]);
+
+    const summary = await buildCrossProductSummaryWithLlm([productA, productB]);
+
+    expect(summary.sharedThemes).toEqual(["performance"]);
+    expect(summary.uniqueThemes).toEqual({
+      "org-product-a": ["documentation"],
+      "org-product-b": [],
+    });
   });
 });
