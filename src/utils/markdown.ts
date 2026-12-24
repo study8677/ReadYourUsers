@@ -27,6 +27,16 @@ const i18n = {
   },
 } as const;
 
+/**
+ * Make a plain-text value safe for one Markdown table cell: a literal pipe
+ * would start a new column and a line break would end the row.
+ */
+export function escapeTableCell(value: string): string {
+  return value
+    .replace(/[^\S\r\n]*(?:\r\n|\r|\n)+\s*/g, " ")
+    .replace(/\|/g, "\\|");
+}
+
 export function markdownTable(
   headers: string[],
   rows: string[][]
@@ -51,10 +61,10 @@ export function clusterToTableRow(
 
   return [
     String(rank),
-    cluster.title,
+    escapeTableCell(cluster.title),
     String(cluster.volume),
     cluster.demand_score.toFixed(1),
-    cluster.category,
+    escapeTableCell(cluster.category),
     issueLinks,
   ];
 }
@@ -72,10 +82,10 @@ export function generateRisingTable(clusters: NeedCluster[], limit = 5, lang: La
   const t = i18n[lang];
   const headers = [t.need, t.risingScore, t.thisWeek, t.category];
   const rows = clusters.slice(0, limit).map((c) => [
-    c.title,
+    escapeTableCell(c.title),
     c.rising_score === Infinity ? t.new : `${c.rising_score.toFixed(1)}x`,
     String(c.volume),
-    c.category,
+    escapeTableCell(c.category),
   ]);
   return markdownTable(headers, rows);
 }
