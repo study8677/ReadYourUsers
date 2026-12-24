@@ -26,9 +26,11 @@
   $("#method").onclick = () => $("#sampling").showModal();
   const repoLabel = t("选择产品","Select product");
   const issueLabel = t("条反馈","issues");
+  const missing = repo => Boolean(repo) && !names.has(repo);
+  const productOptions = requested => (missing(requested)
+    ? '<option value="'+esc(requested)+'" disabled>'+esc(requested)+' ('+t("不在当前样本","Unavailable in this sample")+')</option>' : '') + options();
   if (compare) {
     const requestedA = params.get("a"), requestedB = params.get("b");
-    const missing = repo => Boolean(repo) && !names.has(repo);
     const hasMissing = missing(requestedA) || missing(requestedB);
     if (names.size === 0 && !hasMissing) {
       results.innerHTML = '<p class="empty">'+t("当前样本没有产品，无法对比。","No products are available in this sample.")+'</p>';
@@ -41,9 +43,7 @@
         ' <a href="../index.html?repo='+encodeURIComponent(repo)+'&amp;state=all">'+t("查看该产品的反馈","Browse this product’s feedback")+'</a></p>';
       return;
     }
-    const comparisonOptions = requested => (missing(requested)
-      ? '<option value="'+esc(requested)+'" disabled>'+esc(requested)+' ('+t("不在当前样本","Unavailable in this sample")+')</option>' : '') + options();
-    controls.innerHTML = '<label>'+t("产品 A","Product A")+'<select id="a">'+comparisonOptions(requestedA)+'</select></label><span>vs</span><label>'+t("产品 B","Product B")+'<select id="b">'+comparisonOptions(requestedB)+'</select></label>';
+    controls.innerHTML = '<label>'+t("产品 A","Product A")+'<select id="a">'+productOptions(requestedA)+'</select></label><span>vs</span><label>'+t("产品 B","Product B")+'<select id="b">'+productOptions(requestedB)+'</select></label>';
     const a = $("#a"), b = $("#b");
     // An explicitly requested product is the identity of a shared comparison.
     a.value = requestedA || (names.has("anthropics/claude-code") ? "anthropics/claude-code" : products[0]?.repo || "");
@@ -90,9 +90,10 @@
     return;
   }
 
-  controls.innerHTML = '<input type="search" id="search" aria-label="'+t("搜索反馈","Search issues")+'" placeholder="'+t("搜索主题、标题、产品或 #编号","Search topic, title, product or #number")+'"><select id="repo" aria-label="'+repoLabel+'"><option value="">'+t("全部产品","All products")+'</option>'+options()+'</select><select id="state" aria-label="'+t("状态","Status")+'"><option value="open">'+t("未关闭","Open")+'</option><option value="all">'+t("全部状态","All states")+'</option><option value="closed">'+t("已关闭","Closed")+'</option></select><button id="reset">'+t("重置","Reset")+'</button>';
+  const requestedRepo = params.get("repo");
+  controls.innerHTML = '<input type="search" id="search" aria-label="'+t("搜索反馈","Search issues")+'" placeholder="'+t("搜索主题、标题、产品或 #编号","Search topic, title, product or #number")+'"><select id="repo" aria-label="'+repoLabel+'"><option value="">'+t("全部产品","All products")+'</option>'+productOptions(requestedRepo)+'</select><select id="state" aria-label="'+t("状态","Status")+'"><option value="open">'+t("未关闭","Open")+'</option><option value="all">'+t("全部状态","All states")+'</option><option value="closed">'+t("已关闭","Closed")+'</option></select><button id="reset">'+t("重置","Reset")+'</button>';
   const search = $("#search"), repo = $("#repo"), state = $("#state");
-  if (names.has(params.get("repo"))) repo.value = params.get("repo");
+  if (requestedRepo) repo.value = requestedRepo;
   if (["all","closed"].includes(params.get("state"))) state.value=params.get("state");
   search.value = params.get("q")||"";
   const sortNames = {people:t("提报账号","Reporters"),reach:t("产品数","Products"),total:t("反馈数","Issues"),comments:t("评论数","Comments")};
@@ -100,6 +101,13 @@
   let selected = topics.find(topic=>topic.id===params.get("topic"))?.id, order = Object.hasOwn(sortNames, requestedOrder) ? requestedOrder : "people", limit = 6;
   function render() {
     const q = search.value.toLowerCase().trim();
+    const syncFilters = () => remember({repo:repo.value,state:state.value,q,topic:selected,order:order === "people" ? "" : order});
+    if (missing(repo.value)) {
+      syncFilters();
+      results.innerHTML = '<section class="empty"><h2>'+esc(repo.value)+'</h2><p>'+
+        t("该产品不在当前样本中。请选择其他产品或重置筛选。","Unavailable in this sample. Choose another product or reset filters.")+'</p></section>';
+      return;
+    }
     const matchedTopics = topics.filter(topic => [topic.title,topic.alias].join("\n").toLowerCase().includes(q)).map(topic => topic.id);
     const rows = issues.filter(i => (!repo.value || i.repo===repo.value) &&
       (state.value==="all" || i.open===(state.value==="open")) &&
@@ -111,7 +119,7 @@
     const unknown = ranked.find(g=>g.id==="other")?.total || 0;
     const active = selected ? ranked.find(g=>g.id===selected) : ranked[0];
     if (active) selected = active.id;
-    const filterQuery = remember({repo:repo.value,state:state.value,q,topic:selected,order:order === "people" ? "" : order});
+    const filterQuery = syncFilters();
     if(!active) {
       const unavailable = topics.find(topic=>topic.id===selected);
       if (unavailable) {
