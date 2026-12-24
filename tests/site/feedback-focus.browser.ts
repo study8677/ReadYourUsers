@@ -199,7 +199,6 @@ for (const [label, repos, query, expected] of [
   ["both preferred products", [codex, other, claude], "", [claude, codex]],
   ["no preferred product", [other, "example/middle", repo], "", [other, repo]],
   ["shared A only", [codex, other], "?a=" + codex, [codex, other]],
-  ["valid B with an unknown A", [other, claude], "?a=missing&b=" + claude, [other, claude]],
 ] as const) {
   test(`comparison defaults: ${label}`, async () => {
     const page = await browser.newPage();
@@ -218,6 +217,46 @@ for (const [label, repos, query, expected] of [
     }
   });
 }
+
+test("unavailable shared products stay selected through language switches and deliberate replacements", async () => {
+  const page = await browser.newPage();
+  try {
+    const missing = "example/gone";
+    const compareData = { ...sample, sampled: 2,
+      products: [repo, other].map(repo => ({ repo, name: repo })),
+      issues: [repo, other].map(repo => ({ ...issues[0], repo, open: true })),
+    };
+    await serveFeedback(page, compareData);
+    await page.goto("https://feedback.test/en/compare/index.html?a=" + encodeURIComponent(missing) + "&b=" + encodeURIComponent(other));
+    for (const lang of ["en", "zh"] as const) {
+      assert.equal(await page.locator("#a").inputValue(), missing);
+      assert.equal(await page.locator("#b").inputValue(), other);
+      assert.equal(await page.locator("#results .matrix").count(), 0);
+      const warning = await page.locator("#results .empty").innerText();
+      assert.ok(warning.includes(missing));
+      assert.ok(warning.includes(lang === "en" ? "unavailable in this sample" : "不在当前样本"));
+      for (const link of [page.url(), await page.locator(".lang-switch").evaluate(el => (el as HTMLAnchorElement).href)]) {
+        assert.equal(new URL(link).searchParams.get("a"), missing);
+        assert.equal(new URL(link).searchParams.get("b"), other);
+      }
+      await page.locator(".lang-switch").click();
+    }
+    await page.locator("#a").selectOption(repo);
+    assert.equal(await page.locator("#results .matrix").count(), 1);
+    assert.equal(new URL(page.url()).searchParams.get("a"), repo);
+
+    // Replacing one of two missing selections must not silently replace the other.
+    await page.goto("https://feedback.test/en/compare/index.html?a=example%2Fgone&b=example%2Fmissing");
+    await page.locator("#a").selectOption(repo);
+    assert.equal(await page.locator("#b").inputValue(), "example/missing");
+    assert.equal(await page.locator("#results .matrix").count(), 0);
+    assert.equal(new URL(page.url()).searchParams.get("b"), "example/missing");
+    await page.locator("#b").selectOption(other);
+    assert.equal(await page.locator("#results .matrix").count(), 1);
+  } finally {
+    await page.close();
+  }
+});
 
 test("single-product comparison links to the sampled feedback in both languages", async () => {
   const page = await browser.newPage();
