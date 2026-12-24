@@ -15,7 +15,7 @@ export function feedbackPage(lang: UiLang, data: Feedback, compare = false) {
   const closed = data.issues.length - open;
   const authors = new Set(data.issues.map(i => i.author).filter(Boolean)).size;
   const assets = compare ? "../../assets" : "../assets";
-  const labels = topics.map(([id,,cn,en,qcn,qen]) => ({ id, title: label(cn,en), question: label(qcn,qen) }));
+  const labels = topics.map(([id,,cn,en,qcn,qen]) => ({ id, title: label(cn,en), alias: label(en,cn), question: label(qcn,qen) }));
   const method = label(
     `检查了 ${data.sampled} 个产品仓库。每个仓库取最新一页（含 PR 共 100 项），只保留采样前 7 天内新建的 Issue，剔除 PR 和标记为 [bot] 的账号。活跃仓库可能只覆盖几小时。每条标题按关键词归入首个匹配主题，未匹配的条目单列。提报账号按 GitHub 账号去重，未关闭仅表示采样时的状态。验证问题是调研建议。点击原帖核对实际需求。`,
     `Checked ${data.sampled} repositories. We take the newest page per repository (100 entries including PRs), keep issues opened within seven days, and exclude PRs and [bot] accounts. Busy repositories may cover only hours. Each title goes to its first keyword match or stays unclassified. Reporters are distinct GitHub accounts. Status reflects collection time. Research questions are suggestions. Check the source before drawing conclusions.`);
