@@ -21,6 +21,7 @@
     const query = new URLSearchParams(Object.entries(values).filter(([,v]) => v)).toString();
     $(".lang-switch").search = query;
     if (location.protocol !== "file:") history.replaceState(null,"","?"+query);
+    return query;
   }
   $("#method").onclick = () => $("#sampling").showModal();
   const repoLabel = t("选择产品","Select product");
@@ -93,7 +94,7 @@
     const unknown = ranked.find(g=>g.id==="other")?.total || 0;
     const active = selected ? ranked.find(g=>g.id===selected) : ranked[0];
     if (active) selected = active.id;
-    remember({repo:repo.value,state:state.value,q,topic:selected,order:order === "people" ? "" : order});
+    const filterQuery = remember({repo:repo.value,state:state.value,q,topic:selected,order:order === "people" ? "" : order});
     if(!active) {
       const unavailable = topics.find(topic=>topic.id===selected);
       if (unavailable) {
@@ -135,8 +136,11 @@
     };
     $("#brief").onclick=async e=>{
       const btn=e.currentTarget;
+      // Offline pages cannot rewrite their location; use the filters for these results.
+      const briefUrl = new URL(location.href);
+      briefUrl.search = filterQuery;
       const brief=[active.title,from.slice(0,10)+" — "+to.slice(0,10)+" UTC · "+state.selectedOptions[0].textContent, active.people+" "+t("个提报账号","reporters")+" · "+active.reach+" "+t("个产品","products")+" · "+active.total+" "+issueLabel,
-        active.question,...sorted.slice(0,5).map(i=>"- "+i.title+" "+url(i)),location.href].join("\n");
+        active.question,...sorted.slice(0,5).map(i=>"- "+i.title+" "+url(i)),briefUrl.href].join("\n");
       try {await navigator.clipboard.writeText(brief); btn.textContent=t("已复制","Copied");}
       catch {window.prompt(t("复制以下内容","Copy this brief"),brief)}
     };

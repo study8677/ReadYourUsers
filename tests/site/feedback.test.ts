@@ -201,6 +201,98 @@ describe("feedback sample", () => {
     expect(shared.replaced.at(-1)).toBe("?state=open&topic=b&order=comments");
   });
 
+  for (const lang of ["en", "zh"] as const) {
+    for (const protocol of ["file:", "https:"] as const) {
+      it(`${lang}: copies current and reset brief filters on ${protocol}`, async () => {
+        const script = readFileSync("src/site/feedback.js", "utf8");
+        const initialQuery = "?repo=org%2Fa&state=open&topic=a&q=old";
+        const base = protocol === "file:" ? "file:///synthetic/feedback.html" : "https://feedback.test/en/index.html";
+        const location = new URL(base + initialQuery);
+        const els: Record<string, any> = {
+          "#dataset": { textContent: JSON.stringify({ lang, compare: false, labels: [
+            { id: "a", title: "Topic A", question: "QA?" },
+            { id: "b", title: "Topic B", question: "QB?" },
+          ] }) },
+          "#filters": { innerHTML: "" },
+          "#results": { innerHTML: "", querySelectorAll: () => [] },
+          ".lang-switch": { search: "" },
+          "#repo": { value: "" },
+          "#state": { value: "open", get selectedOptions() {
+            return [{ textContent: this.value === "closed" ? (lang === "zh" ? "已关闭" : "Closed") : (lang === "zh" ? "未关闭" : "Open") }];
+          } },
+          "#search": { value: "" },
+        };
+        for (const id of ["#method", "#sampling", "#reset", "#order", "#mobile-topic", "#brief"]) {
+          els[id] = {};
+        }
+        const copied: string[] = [];
+        const prompted: string[] = [];
+        let rejectClipboard = false;
+        const navigator = { clipboard: { async writeText(text: string) {
+          if (rejectClipboard) throw new Error("Clipboard unavailable");
+          copied.push(text);
+        } } };
+        const window = {
+          feedbackData: {
+            products: [{ repo: "org/a", name: "A" }, { repo: "org/b", name: "B" }],
+            issues: [
+              { repo: "org/a", number: 1, title: "Old issue", author: 1, comments: 1, open: true, topic: "a", date: "2026-12-10" },
+              { repo: "org/b", number: 2, title: "New issue + &", author: 2, comments: 2, open: false, topic: "b", date: "2026-12-11" },
+            ],
+            from: "2026-12-06", to: "2026-12-13",
+          },
+          prompt: (_label: string, text: string) => prompted.push(text),
+        };
+        const document = { querySelector: (sel: string) => els[sel] ?? null };
+        const replaced: string[] = [];
+        const history = { replaceState: (_s: unknown, _t: string, url: string) => {
+          replaced.push(url);
+          location.search = url;
+        } };
+        new Function("document", "window", "location", "history", "URLSearchParams", "navigator", "URL", script)(
+          document, window, location, history, URLSearchParams, navigator, URL,
+        );
+
+        els["#repo"].value = "org/b";
+        els["#repo"].onchange();
+        els["#state"].value = "closed";
+        els["#state"].onchange();
+        els["#search"].value = " New issue + & ";
+        els["#search"].oninput();
+        els["#order"].onchange({ target: { value: "comments" } });
+        await els["#brief"].onclick({ currentTarget: els["#brief"] });
+
+        const changed = copied.at(-1)!;
+        expect(changed).toContain("Topic B");
+        expect(changed).toContain("https://github.com/org/b/issues/2");
+        expect(changed).not.toContain("https://github.com/org/a/issues/1");
+        expect(changed).toContain(lang === "zh" ? "已关闭" : "Closed");
+        const changedUrl = new URL(changed.split("\n").at(-1)!);
+        expect(changedUrl.search.slice(1)).toBe(els[".lang-switch"].search);
+        expect(Object.fromEntries(changedUrl.searchParams)).toEqual({
+          repo: "org/b", state: "closed", q: "new issue + &", topic: "b", order: "comments",
+        });
+        expect(changedUrl.pathname).toBe(new URL(base).pathname);
+
+        rejectClipboard = true;
+        els["#reset"].onclick();
+        await els["#brief"].onclick({ currentTarget: els["#brief"] });
+        const reset = prompted.at(-1)!;
+        expect(reset).toContain("https://github.com/org/a/issues/1");
+        expect(reset).not.toContain("https://github.com/org/b/issues/2");
+        const resetUrl = new URL(reset.split("\n").at(-1)!);
+        expect(resetUrl.search.slice(1)).toBe(els[".lang-switch"].search);
+        expect(Object.fromEntries(resetUrl.searchParams)).toEqual({ state: "open", topic: "a" });
+        if (protocol === "file:") {
+          expect(replaced).toEqual([]);
+          expect(location.search).toBe(initialQuery);
+        } else {
+          expect(resetUrl.href).toBe(location.href);
+        }
+      });
+    }
+  }
+
   it("matches topic titles in both languages and shows only the current one", () => {
     const script = readFileSync("src/site/feedback.js", "utf8");
     const data = collectFeedback([{ repo: "org/a", name: "A", issues: [
