@@ -231,8 +231,11 @@ export async function buildCrossProductSummaryWithLlm(
       themes: llmSharedThemes.join(", "),
     });
 
-    // Rebuild unique themes based on LLM shared themes
-    const sharedThemeSet = new Set(llmSharedThemes);
+    // Rebuild unique themes while preserving normalized category ownership across products
+    const sharedThemeSet = new Set([
+      ...baseSummary.sharedThemes,
+      ...llmSharedThemes,
+    ]);
 
     // For unique themes, keep the category-based approach but exclude LLM-identified shared themes
     const uniqueThemes = Object.fromEntries(
