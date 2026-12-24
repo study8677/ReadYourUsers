@@ -163,6 +163,25 @@ describe("aggregateIssues", () => {
     expect(result.clusters.flatMap(c => c.issue_numbers).sort()).toEqual(withRaw ? [3, 4, 5] : [3, 4, 5, 6]);
   });
 
+  it("clusters connected needs the same in every input order (#38)", async () => {
+    const needs = ["export pdf", "export pdf print preview", "print preview"];
+    const permutations = [
+      [0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0],
+    ];
+    for (const order of permutations) {
+      const analyses = order.map((idx) =>
+        makeAnalysis({ issue_number: idx + 1, normalized_need: needs[idx], module_tags: ["export"] })
+      );
+      writeJSON(resolve(dataDir, "analyzed", "test-test", "analyses.json"), {
+        repo: "test/test", analyses, issue_versions: {},
+      });
+      const { aggregateIssues } = await import("../../src/pipeline/aggregator.js");
+      const result = await aggregateIssues({ repo: "test/test", repoConfig, dataDir });
+      expect(result.clusters).toHaveLength(1);
+      expect([...result.clusters[0].issue_numbers].sort()).toEqual([1, 2, 3]);
+    }
+  });
+
   it("keeps distinct single observations separate and excludes outdated versions", async () => {
     const analyses = ["修复登录", "添加暗色模式", "Outdated need"].map((normalized_need, i) =>
       makeAnalysis({ issue_number: i + 1, normalized_need }));
