@@ -16,6 +16,15 @@ export interface Feedback {
   }[];
 }
 
+// Lowercase "windows" after an application-window qualifier is a generic window noun ("two editor windows").
+// Capitalized or all-caps "Windows" is always the OS ("Open Windows Terminal", "WINDOWS 10").
+const caseInsensitive = (word: string) => word.replace(/[a-z]/gi, (c) => `[${c.toLowerCase()}${c.toUpperCase()}]`);
+const windowQualifiers = ["two", "multiple", "several", "both", "editor", "application", "app", "browser", "separate", "floating", "new", "open", "other"]
+  .map(caseInsensitive).join("|");
+const windowsOsPattern = new RegExp(
+  `\\b(?:${caseInsensitive("win32")}|${caseInsensitive("wsl")}2?|${caseInsensitive("powershell")})\\b` +
+  `|\\b(?:(?<!\\b(?:${windowQualifiers})\\s+)windows|(?!windows\\b)${caseInsensitive("windows")})\\b`);
+
 export const topics: [string, RegExp, string, string, string, string][] = [
   ["auth", /\b(oauth\w*|sso|auth(?:entication|orization)?|log[ -]?in|sign[ -]?in|401|credentials?|api keys?)\b|登录|鉴权/i,
     "登录与身份认证", "Sign-in & authentication", "凭据过期后，用户能否重新登录并继续刚才的任务？", "Can users renew expired credentials without restarting their task?"],
@@ -57,7 +66,7 @@ export const topics: [string, RegExp, string, string, string, string][] = [
     "自动化与工作流", "Automation & workflows", "触发失败后，用户能否定位到具体步骤并从那里继续？", "After a failed trigger, can users locate and restart the failed step?"],
   ["integration", /\b(telegram|slack|discord|whatsapp|teams|feishu|lark)\b|飞书|钉钉/i,
     "消息平台接入", "Messaging integrations", "丢失消息时，用户能否判断问题在发送、转发还是接收端？", "When a message goes missing, can users tell which handoff failed?"],
-  ["windows", /\b(?:win32|wsl2?|powershell)\b|\bwindows\b(?<!\b(?:two|multiple|several|both|editor|application|app|browser|separate|floating|new|open|other)\s+windows)/i,
+  ["windows", windowsOsPattern,
     "Windows 环境兼容", "Windows compatibility", "区分原生 Windows、WSL 与 PowerShell，确认故障发生在哪种环境。", "Reproduce separately on Windows, WSL and PowerShell to isolate the environment."],
 ];
 export function collectFeedback(samples: Sample[], to: string): Feedback {
