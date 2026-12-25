@@ -324,4 +324,36 @@ describe("site build", () => {
     );
     expect(compareHtml).toContain("Compare");
   });
+
+  it.each([0, 0.8, 1, 2])("renders the fallback rising theme for score %s", async (score) => {
+    const root = createWorkspace(false);
+    const topDemand = { ...claudeAggregation.clusters[0], rising_score: score };
+    writeJson(resolve(root, "data", "aggregated", "anthropics-claude-code", "clusters.json"), {
+      ...claudeAggregation,
+      clusters: [topDemand],
+    });
+
+    const { buildSite } = await import("../../src/site/build.js");
+    buildSite(root);
+
+    const labels = {
+      en: ["Fastest-rising theme", "No rising theme in this snapshot"],
+      zh: ["上升最快", "本期没有上升主题"],
+    } as const;
+    for (const lang of ["en", "zh"] as const) {
+      const html = readFileSync(resolve(root, "site", lang, "index.html"), "utf-8");
+      const cards = html.match(/<article class="insight-card">[\s\S]*?<\/article>/g) ?? [];
+      const [risingLabel, empty] = labels[lang];
+      expect(cards[0]).toContain("<h3>MCP reliability</h3>");
+      expect(cards[2]).toContain(risingLabel);
+      if (score > 1) {
+        expect(cards[2]).toContain("<h3>MCP reliability</h3>");
+        expect(cards[2]).toContain("2.0x");
+        expect(cards[2]).not.toContain(empty);
+      } else {
+        expect(cards[2]).toContain(empty);
+        expect(cards[2]).not.toContain("MCP reliability");
+      }
+    }
+  });
 });

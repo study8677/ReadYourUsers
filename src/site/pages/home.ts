@@ -30,7 +30,7 @@ export function buildHomePage(uiLang: UiLang, defaultEntry: SiteReportEntry, lat
   const latestMarkdownRoute = `reports/latest/${defaultEntry.slug}${uiLang === "zh" ? ".zh" : ""}.md`;
   const strongestDemand = topClusters[0];
   const biggestVolume = topByVolume[0] ?? topClusters[0];
-  const fastestRising = risingClusters[0] ?? topClusters[0];
+  const fastestRising = risingClusters[0];
   const heroTitle = t.heroTitle
     .replace("{name}", escapeHtml(defaultEntry.displayName))
     .replace("{topDemand}", escapeHtml(shortTitle(strongestDemand.title)));
@@ -78,8 +78,10 @@ export function buildHomePage(uiLang: UiLang, defaultEntry: SiteReportEntry, lat
         </article>
         <article class="insight-card">
           <span class="insight-label">${t.insightTopRising}</span>
-          <h3>${escapeHtml(fastestRising.title)}</h3>
-          <p>${fastestRising.rising_score === Infinity ? "NEW" : `${fastestRising.rising_score.toFixed(1)}x`} · ${fastestRising.volume} ${t.topFiveIssues} · ${escapeHtml(fastestRising.category)}</p>
+          ${fastestRising
+            ? `<h3>${escapeHtml(fastestRising.title)}</h3>
+               <p>${fastestRising.rising_score === Infinity ? "NEW" : `${fastestRising.rising_score.toFixed(1)}x`} · ${fastestRising.volume} ${t.topFiveIssues} · ${escapeHtml(fastestRising.category)}</p>`
+            : `<h3>${t.insightRisingEmpty}</h3>`}
         </article>
       </div>
     </section>
