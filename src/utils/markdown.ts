@@ -11,7 +11,7 @@ const i18n = {
     category: "Category",
     examples: "Examples",
     risingScore: "Rising Score",
-    thisWeek: "This Week",
+    windowVolume: "Window Volume",
     new: "NEW",
   },
   zh: {
@@ -22,7 +22,7 @@ const i18n = {
     category: "分类",
     examples: "示例",
     risingScore: "上升倍率",
-    thisWeek: "本周",
+    windowVolume: "窗口总量",
     new: "新增",
   },
 } as const;
@@ -80,7 +80,7 @@ export function generateRankingTable(clusters: NeedCluster[], limit = 10, lang: 
 
 export function generateRisingTable(clusters: NeedCluster[], limit = 5, lang: Lang = "en"): string {
   const t = i18n[lang];
-  const headers = [t.need, t.risingScore, t.thisWeek, t.category];
+  const headers = [t.need, t.risingScore, t.windowVolume, t.category];
   const rows = clusters.slice(0, limit).map((c) => [
     escapeTableCell(c.title),
     c.rising_score === Infinity ? t.new : `${c.rising_score.toFixed(1)}x`,
