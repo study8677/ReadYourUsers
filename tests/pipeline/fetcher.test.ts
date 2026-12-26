@@ -110,6 +110,22 @@ describe("fetchIssues", () => {
     }
   });
 
+  it.each([undefined, "2026-03-01"])("revisits an incomplete window after a page limit (since: %s)", async (since) => {
+    const items = Array.from({ length: 101 }, (_, i) => ({ ...mockIssues[0], number: 101 - i }));
+    const list = vi.fn(async ({ page, per_page, since }) => {
+      const eligible = items.filter(i => !since || Date.parse(i.updated_at) > Date.parse(since));
+      return { data: eligible.slice((page - 1) * per_page, page * per_page), headers: {} };
+    });
+    mockOctokit(list);
+    const { fetchIssues } = await import("../../src/pipeline/fetcher.js");
+    const options = { repo: "test/test", dataDir };
+    expect(await fetchIssues({ ...options, since, maxPages: 1 })).toMatchObject({ totalFetched: 100 });
+    expect(await fetchIssues(options)).toMatchObject({ totalFetched: 101, newIssues: 1 });
+    expect(list.mock.calls[1][0].since).toBe(list.mock.calls[0][0].since);
+    const meta = readJSON<RepoCacheMeta>(resolve(dataDir, "raw", "test-test", "meta.json"));
+    expect(meta?.incomplete_since).toBeUndefined();
+  });
+
   it("skips an out-of-window entry without hiding later updates on the same page", async () => {
     const cutoff = "2026-01-10T00:00:00.500Z";
     const old = { ...mockIssues[0], created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-10T00:00:00Z" };
