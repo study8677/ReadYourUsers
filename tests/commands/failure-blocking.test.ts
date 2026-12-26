@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import {
   existsSync,
   mkdtempSync,
@@ -450,7 +450,7 @@ describe("failure-blocking safeguards", () => {
     expect(freshRes.errors).toEqual([]);
   });
 
-  it("proves offline HTTP 401 server aborts CLI pipeline with non-zero exit, blocks deployment, and preserves last valid report", async () => {
+  it("proves offline HTTP 401 response aborts CLI pipeline with non-zero exit, blocks deployment, and preserves last valid report", async () => {
     const root = makeTempDir("ryu-e2e-401-");
     seedPublishedWorkspace(root, {
       generatedDate: "2026-08-24",
@@ -462,81 +462,52 @@ describe("failure-blocking safeguards", () => {
     const snapshotBefore = readFileSync(resolve(root, "reports", "latest", "openai-codex.md"), "utf-8");
     const summaryBefore = readJSON<CrossProductSummary>(resolve(root, "reports", "latest", "cross-product.json"));
 
-    // Start local mock LLM server returning HTTP 401 Unauthorized
-    let receivedRequests = 0;
-    const server = createServer((_req, res) => {
-      receivedRequests += 1;
-      res.writeHead(401, { "Content-Type": "application/json", Connection: "close" });
-      res.end(JSON.stringify({ error: { message: "Invalid API key" } }));
-    });
-
-    await new Promise<void>((resolvePromise) => {
-      server.listen(0, "127.0.0.1", () => resolvePromise());
-    });
-
-    const address = server.address();
-    if (!address || typeof address === "string") {
-      server.close();
-      throw new Error("Expected numeric port for mock 401 server");
-    }
-    const baseUrl = `http://127.0.0.1:${address.port}/v1`;
+    // Exercise the real SDK and CLI without opening a server or a network connection.
+    writeFileSync(resolve(root, "offline.mjs"), `
+      globalThis.fetch = async (url) => {
+        console.log("Mock request", String(url));
+        return Response.json({ error: { message: "Invalid API key" } }, { status: 401 });
+      };
+    `);
     const cliEntry = resolve(previousCwd, "src", "cli.ts");
-    const tsxBin = resolve(previousCwd, "node_modules", ".bin", "tsx");
+    const loader = createRequire(import.meta.url).resolve("tsx");
+    const cli = `"${process.execPath}" --import "${loader}" --import ./offline.mjs "${cliEntry}"`;
     const deploySentinel = resolve(root, "DEPLOYED_MARKER");
 
-    try {
-      // Simulate the workflow shell pipeline: set -euo pipefail stops on non-zero exit and blocks deploy
-      const script = [
-        "set -euo pipefail",
-        `"${tsxBin}" "${cliEntry}" analyze --config "${resolve(root, "config", "repos.json")}" --data-dir "${resolve(root, "data")}"`,
-        `"${tsxBin}" "${cliEntry}" aggregate --config "${resolve(root, "config", "repos.json")}" --data-dir "${resolve(root, "data")}"`,
-        `"${tsxBin}" "${cliEntry}" generate --config "${resolve(root, "config", "repos.json")}" --data-dir "${resolve(root, "data")}" --output-dir "${resolve(root, "reports")}" --max-age-hours 24`,
-        `"${tsxBin}" "${cliEntry}" verify --output-dir "${resolve(root, "reports")}" --max-age-hours 24 --require-archive`,
-        `touch "${deploySentinel}"`,
-      ].join("\n");
+    // Simulate the workflow shell pipeline: set -euo pipefail stops on non-zero exit and blocks deploy
+    const script = [
+      "set -euo pipefail", "exec >run.log 2>&1",
+      `${cli} analyze --config "${resolve(root, "config", "repos.json")}" --data-dir "${resolve(root, "data")}"`,
+      `${cli} aggregate --config "${resolve(root, "config", "repos.json")}" --data-dir "${resolve(root, "data")}"`,
+      `${cli} generate --config "${resolve(root, "config", "repos.json")}" --data-dir "${resolve(root, "data")}" --output-dir "${resolve(root, "reports")}" --max-age-hours 24`,
+      `${cli} verify --output-dir "${resolve(root, "reports")}" --max-age-hours 24 --require-archive`,
+      `touch "${deploySentinel}"`,
+    ].join("\n");
 
-      const run = await new Promise<{ status: number | null; stdout: string; stderr: string }>(
-        (resolveRun, rejectRun) => {
-          const child = spawn("bash", ["-c", script], {
-            cwd: root,
-            env: {
-              ...process.env,
-              HTTP_PROXY: "",
-              HTTPS_PROXY: "",
-              http_proxy: "",
-              https_proxy: "",
-              NO_PROXY: "127.0.0.1,localhost",
-              LLM_PROVIDER: "openai",
-              OPENAI_API_KEY: "sk-invalid-test",
-              OPENAI_BASE_URL: baseUrl,
-              ANALYSIS_MODEL: "test-model",
-              AGGREGATION_MODEL: "test-model",
-            },
-          });
-          let stdout = "";
-          let stderr = "";
-          child.stdout.on("data", (chunk) => {
-            stdout += String(chunk);
-          });
-          child.stderr.on("data", (chunk) => {
-            stderr += String(chunk);
-          });
-          child.on("error", rejectRun);
-          child.on("close", (code) => {
-            resolveRun({ status: code, stdout, stderr });
-          });
-        }
-      );
+    const status = await new Promise<number | null>((done, reject) => {
+      const child = spawn("bash", ["-c", script], {
+        cwd: root,
+        stdio: "ignore",
+        env: {
+          ...process.env,
+          LLM_PROVIDER: "openai",
+          OPENAI_API_KEY: "sk-invalid-test",
+          OPENAI_BASE_URL: "https://mock.invalid/v1",
+          ANALYSIS_MODEL: "test-model",
+          AGGREGATION_MODEL: "test-model",
+        },
+      });
+      child.on("error", reject);
+      child.on("close", done);
+    });
 
-      expect(receivedRequests).toBeGreaterThanOrEqual(1);
-      expect(run.status).not.toBe(0);
-      expect(run.stdout + run.stderr).toMatch(/401|authentication failed/i);
-      expect(existsSync(deploySentinel)).toBe(false);
-      expect(readFileSync(resolve(root, "reports", "latest", "openai-codex.md"), "utf-8")).toBe(snapshotBefore);
-      expect(readJSON<CrossProductSummary>(resolve(root, "reports", "latest", "cross-product.json"))).toEqual(summaryBefore);
-    } finally {
-      server.close();
-    }
+    const log = readFileSync(resolve(root, "run.log"), "utf8");
+    expect(log).toContain("Mock request https://mock.invalid/v1/chat/completions");
+    expect(status).toBe(1);
+    expect(log).toMatch(/401|authentication failed/i);
+    expect(existsSync(deploySentinel)).toBe(false);
+    expect(readFileSync(resolve(root, "reports", "latest", "openai-codex.md"), "utf-8")).toBe(snapshotBefore);
+    expect(readJSON<CrossProductSummary>(resolve(root, "reports", "latest", "cross-product.json"))).toEqual(summaryBefore);
   });
 
   it("ensures weekly-report.yml does not mask pipeline failures and gates deploy-pages", () => {

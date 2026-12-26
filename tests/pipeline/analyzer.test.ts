@@ -149,4 +149,25 @@ describe("analyzeIssues", () => {
     expect((await analyzeIssues({ ...opts, reAnalyze: true })).errors).toBe(2);
     expect(readJSON(path)).toEqual(cache);
   });
+
+  it("does not count out-of-window analyses or skip an orphaned version", async () => {
+    const callStructured = vi.fn().mockResolvedValue({
+      issue_type: "other", normalized_need: "Fix", module_tags: ["tag"], user_intent: "Test",
+      severity_hint: "minor", confidence: 1, should_include: true,
+    });
+    vi.doMock("../../src/llm/client.js", () => ({ callStructured }));
+    const { analyzeIssues } = await import("../../src/pipeline/analyzer.js");
+    const path = resolve(dataDir, "analyzed/test-test/analyses.json");
+    const opts = { repo: "test/test", dataDir };
+    writeJSON(path, { repo: opts.repo, analyses: [], issue_versions: { 1: mockIssues[0].updated_at } });
+    expect((await analyzeIssues(opts)).newAnalyses).toBe(1);
+    expect((await analyzeIssues({ ...opts, since: "2026-04-02" })).totalAnalyzed).toBe(0);
+    await expect(analyzeIssues({ ...opts, since: "bad" })).rejects.toThrow(/since/);
+    writeJSON(path, { repo: opts.repo, analyses: {} });
+    await expect(analyzeIssues(opts)).rejects.toThrow(/analyses.json/);
+    expect((await analyzeIssues({ ...opts, reAnalyze: true })).newAnalyses).toBe(1);
+    writeJSON(resolve(dataDir, "raw/test-test/issues.json"), [{ ...mockIssues[0], created_at: "bad" }]);
+    await expect(analyzeIssues(opts)).rejects.toThrow(/issues.json.*created_at/);
+    expect(callStructured).toHaveBeenCalledTimes(2);
+  });
 });

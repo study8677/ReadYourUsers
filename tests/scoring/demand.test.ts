@@ -86,3 +86,18 @@ describe("computeDemandScore", () => {
     expect(withGlobal).toBeLessThan(withoutGlobal);
   });
 });
+
+it("cannot inflate or poison scores with invalid dates, counts or normalization inputs", () => {
+  const now = new Date("2026-03-02T00:00:00Z");
+  const issue = makeAnalysis({ created_at: now.toISOString() });
+  const invalid = [makeAnalysis({ created_at: "2026-02-30" }), makeAnalysis({ created_at: "2027-01-01" }),
+    { ...issue, comments_count: NaN }, { ...issue, reactions_total: -1 }];
+  const input = { now, analyses: [issue, ...invalid], reposAffected: 1 };
+  expect(computeDemandScore(input)).toBe(1);
+  expect(computeDemandScore({ ...input, globalMaxEngagement: 1 })).toBe(1);
+  for (const n of [0, -1, NaN, Infinity]) {
+    expect(computeDemandScore({ ...input, globalMaxEngagement: n })).toBe(0);
+    expect(computeDemandScore({ ...input, reposAffected: n })).toBe(0);
+  }
+  expect(computeDemandScore({ ...input, now: new Date(NaN) })).toBe(0);
+});

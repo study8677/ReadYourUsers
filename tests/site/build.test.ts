@@ -1,11 +1,10 @@
 import {
   existsSync,
-  mkdtempSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { workspace } from "../workspace.js";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RepoConfig } from "../../src/config/repos.js";
@@ -171,7 +170,7 @@ function writeReportPair(root: string, slug: string, title: string) {
 }
 
 function createWorkspace(includeSummary: boolean): string {
-  const root = mkdtempSync(resolve(tmpdir(), "ryu-site-"));
+  const root = workspace();
   writeJson(resolve(root, "config", "repos.json"), { repos: configs });
   writeJson(
     resolve(root, "data", "aggregated", "anthropics-claude-code", "clusters.json"),

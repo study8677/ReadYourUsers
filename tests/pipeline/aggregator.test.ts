@@ -7,9 +7,10 @@ import type { RepoConfig } from "../../src/config/repos.js";
 import { writeJSON, readJSON } from "../../src/utils/cache.js";
 import type { RepoAggregation } from "../../src/models/cluster.js";
 
+let nextIssue = 1;
 function makeAnalysis(overrides: Partial<IssueAnalysis> = {}): IssueAnalysis {
   return {
-    issue_number: Math.floor(Math.random() * 10000),
+    issue_number: nextIssue++,
     issue_url: "https://github.com/test/test/issues/1",
     repo: "test/test",
     issue_type: "feature_request",
@@ -55,6 +56,17 @@ describe("aggregateIssues", () => {
     vi.doUnmock("../../src/llm/client.js");
     vi.resetModules();
     try { rmSync(dataDir, { recursive: true }); } catch {}
+  });
+
+  it("finds chronological bounds for clusters larger than the function argument limit", async () => {
+    const { clusterDateRange } = await import("../../src/pipeline/aggregator.js");
+    const analyses = new Array<IssueAnalysis>(200_000).fill(makeAnalysis({ created_at: "2026-01-01T00:00:00Z" }));
+    analyses[1] = makeAnalysis({ created_at: "2025-12-31T22:00:00-03:00" });
+    analyses[100_000] = makeAnalysis({ created_at: "2026-01-01T01:00:00+02:00" });
+    expect(clusterDateRange(analyses)).toEqual({
+      date_first_seen: "2025-12-31T23:00:00.000Z",
+      date_last_seen: "2026-01-01T01:00:00.000Z",
+    });
   });
 
   it("keeps sample titles in issue order while computing a stable cluster ID", async () => {
@@ -218,5 +230,22 @@ describe("aggregateIssues", () => {
     expect(result.total_issues_analyzed).toBe(2);
     expect(result.clusters.map(c => c.title).sort()).toEqual(["修复登录", "添加暗色模式"].sort());
     expect(result.clusters.every(c => c.volume === 1 && c.rising_score === 0)).toBe(true);
+  });
+
+  it("counts inherited key names as data, defaults empty tag roots and excludes future dates", async () => {
+    const { aggregateIssues } = await import("../../src/pipeline/aggregator.js");
+    const tags = ["__proto__", "constructor", "toString", ":empty"];
+    const analyses = tags.map((tag, i) => makeAnalysis({ issue_number: i + 1, module_tags: [tag] }));
+    analyses.push(makeAnalysis({ issue_number: 5, created_at: "9999-01-01T00:00:00Z" }));
+    writeJSON(resolve(dataDir, "analyzed/test-test/analyses.json"), {
+      repo: repoConfig.repo, analyses, issue_versions: {},
+    });
+    const opts = { repo: repoConfig.repo, repoConfig, dataDir, minClusterSize: 1 };
+    const result = await aggregateIssues(opts);
+    expect(result.total_issues_included).toBe(4);
+    expect(Object.entries(result.category_breakdown)).toEqual([
+      ["__proto__", 1], ["constructor", 1], ["tostring", 1], ["other", 1],
+    ]);
+    await expect(aggregateIssues({ ...opts, since: "bad" })).rejects.toThrow(/since/);
   });
 });
