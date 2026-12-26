@@ -83,7 +83,8 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
   }
 
   const existingMap = new Map(existingIssues.map((i) => [i.number, i]));
-  const sinceDate = since ?? meta?.last_fetched ?? undefined;
+  const resumeSince = meta?.incomplete_since === undefined ? meta?.last_fetched : meta.incomplete_since;
+  const sinceDate = since ?? resumeSince ?? undefined;
 
   logger.info(`Fetching issues from ${repo}`, {
     cached: existingMap.size,
@@ -100,12 +101,16 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
   const window = sinceDate ?? null;
   let currentEtag: string | null = null;
   let completeWindow: string | null | undefined;
+  let incompleteSince: string | null | undefined;
   let page = 1;
   let newCount = 0;
   let updatedCount = 0;
 
   while (true) {
-    if (maxPages && page > maxPages) break;
+    if (maxPages && page > maxPages) {
+      incompleteSince = window;
+      break;
+    }
 
     logger.debug(`Fetching page ${page}`, { repo, page });
 
@@ -211,6 +216,7 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
     repo,
     etag: currentEtag,
     etag_complete_since: completeWindow,
+    incomplete_since: incompleteSince,
     last_fetched: new Date().toISOString(),
     total_issues: allIssues.length,
     oldest_created_at: allIssues.length > 0 ? allIssues[allIssues.length - 1].created_at : null,

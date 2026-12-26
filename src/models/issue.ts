@@ -34,6 +34,8 @@ export interface RepoCacheMeta {
   etag: string | null;
   /** Window covered in full by the tagged first page (null for no cutoff). */
   etag_complete_since?: string | null;
+  /** Retry this window after hitting the page limit (null means no cutoff). */
+  incomplete_since?: string | null;
   last_fetched: string;
   total_issues: number;
   oldest_created_at: string | null;
