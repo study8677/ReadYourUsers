@@ -57,6 +57,28 @@ describe("aggregateIssues", () => {
     try { rmSync(dataDir, { recursive: true }); } catch {}
   });
 
+  it("keeps sample titles in issue order while computing a stable cluster ID", async () => {
+    const { aggregateIssues } = await import("../../src/pipeline/aggregator.js");
+    const analyses = [
+      makeAnalysis({ issue_number: 8, normalized_need: "Improve CLI startup time" }),
+      makeAnalysis({ issue_number: 3, normalized_need: "Improve CLI startup speed" }),
+    ];
+    async function cluster(items: IssueAnalysis[]) {
+      writeJSON(resolve(dataDir, "analyzed", "test-test", "analyses.json"), {
+        repo: "test/test", last_analyzed: new Date().toISOString(),
+        analyses: items, issue_versions: {},
+      });
+      const result = await aggregateIssues({ repo: "test/test", repoConfig, dataDir });
+      return result.clusters[0];
+    }
+
+    const first = await cluster(analyses);
+    expect(first.issue_numbers).toEqual([8, 3]);
+    expect(first.sample_titles).toEqual(analyses.map(a => a.normalized_need));
+    expect(first.representative_need).toBe(analyses[0].normalized_need);
+    expect((await cluster([...analyses].reverse())).cluster_id).toBe(first.cluster_id);
+  });
+
   it("clusters analyses by module tag and produces aggregation", async () => {
     const cache: AnalysisCache = {
       repo: "test/test",
