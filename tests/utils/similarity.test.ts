@@ -25,6 +25,11 @@ describe("textSimilarity", () => {
     expect(textSimilarity("", "hello")).toBe(0);
   });
 
+  it("treats composed and decomposed accents as the same text", () => {
+    expect(textSimilarity("Créer un résumé", "Cre\u0301er un re\u0301sume\u0301")).toBe(1);
+    expect(textSimilarity("résumé", "resume")).toBe(0);
+  });
+
   it("is case-insensitive", () => {
     expect(textSimilarity("Fix Bug", "fix bug")).toBe(1);
   });
