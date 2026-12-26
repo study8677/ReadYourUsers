@@ -2,6 +2,7 @@
 function wordBigrams(text: string): Set<string> {
   const words = text
     .toLowerCase()
+    .normalize("NFC")
     .replace(/[^\p{L}\p{N}\s]/gu, " ")
     .split(/\s+/)
     .filter(Boolean);
