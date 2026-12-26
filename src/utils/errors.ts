@@ -7,7 +7,9 @@ export function isAuthenticationError(error: unknown): boolean {
     }
   }
 
-  const message = error instanceof Error ? error.message : String(error);
+  const message = typeof error === "object" && error !== null
+    ? ("message" in error && typeof error.message === "string" ? error.message : "")
+    : String(error);
   return (
     /\b401\b/.test(message) ||
     /\b403\b/.test(message) ||
@@ -20,7 +22,7 @@ export function isAuthenticationError(error: unknown): boolean {
 
 /** Teamorouter uses 402 both for promotional quota and for billing. */
 export function isCapacityError(error: unknown): boolean {
-  return error instanceof Error && "type" in error &&
+  return typeof error === "object" && error !== null && "type" in error &&
     (error.type === "free_request_quota_exhausted" ||
       error.type === "routing_strategy_resource_unavailable");
 }

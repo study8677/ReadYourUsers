@@ -16,16 +16,28 @@ export const DEFAULT_SIMILARITY_THRESHOLD = 0.5;
 /** Minimum cluster size to include in reports */
 export const DEFAULT_MIN_CLUSTER_SIZE = 2;
 
-const isOpenRouterOpenAIProvider =
-  process.env.LLM_PROVIDER === "openai" &&
-  process.env.OPENAI_BASE_URL?.includes("openrouter.ai");
+export const TEAMOROUTER_API_HOST = "api.teamorouter.cn";
+const teamoCnHosts = new Set([
+  TEAMOROUTER_API_HOST, "teamorouter.cn", "www.teamorouter.cn",
+  "router.teamolab.com", "www.router.teamolab.com",
+]);
+
+export function identifyRouter(url: URL) {
+  // URL normalizes an explicit default port (443) to the empty string.
+  if (url.protocol !== "https:" || url.port) return undefined;
+  if (url.hostname === "openrouter.ai") return "openrouter";
+  if (url.hostname === "api.teamorouter.com") return "teamorouter";
+  if (teamoCnHosts.has(url.hostname)) return "teamorouter-cn";
+}
 
 function defaultModel(openai: string, anthropic: string): string {
   if (process.env.LLM_PROVIDER !== "openai") return anthropic;
-  if (isOpenRouterOpenAIProvider) return "qwen/qwen3.6-plus:free";
-  const url = process.env.OPENAI_BASE_URL ?? "";
-  if (url.startsWith("https://api.teamorouter.com/")) return "gemini-4-hydrogen-free";
-  if (url.includes("teamorouter.cn") || url.includes("teamolab.com")) return "gpt-5.6-sol";
+  const raw = process.env.OPENAI_BASE_URL;
+  if (!raw || !URL.canParse(raw)) return openai;
+  const router = identifyRouter(new URL(raw));
+  if (router === "openrouter") return "qwen/qwen3.6-plus:free";
+  if (router === "teamorouter") return "gemini-4-hydrogen-free";
+  if (router === "teamorouter-cn") return "gpt-5.6-sol";
   return openai;
 }
 

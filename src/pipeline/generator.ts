@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
-import { mkdirSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
+import { writeAtomic } from "../utils/files.js";
+import { repoAggregation } from "../schemas/artifacts.js";
 import type { RepoAggregation } from "../models/cluster.js";
 import { readJSON, writeJSON } from "../utils/cache.js";
 import {
@@ -67,6 +68,12 @@ export class StaleAggregatedDataError extends Error {
   }
 }
 
+function validateMaxAgeHours(maxAgeHours: number | undefined): void {
+  if (maxAgeHours !== undefined && (!Number.isSafeInteger(maxAgeHours) || maxAgeHours <= 0)) {
+    throw new RangeError("maxAgeHours must be a positive integer");
+  }
+}
+
 function isFreshAggregation(
   aggregation: RepoAggregation,
   maxAgeHours: number | undefined,
@@ -91,10 +98,11 @@ export async function writeCrossProductSummary(
   maxAgeHours?: number,
   now = new Date()
 ): Promise<CrossProductSummary | null> {
+  validateMaxAgeHours(maxAgeHours);
   const inputs = configs
     .map((config) => {
-      const aggregation = readJSON<RepoAggregation>(
-        resolve(dataDir, "aggregated", repoSlug(config.repo), "clusters.json")
+      const aggregation = readJSON(
+        resolve(dataDir, "aggregated", repoSlug(config.repo), "clusters.json"), repoAggregation(config.repo)
       );
 
       if (!aggregation || !aggregation.clusters.length || !isFreshAggregation(aggregation, maxAgeHours, now)) {
@@ -123,11 +131,12 @@ export async function generateReports(
   options: GenerateOptions
 ): Promise<GenerateResult> {
   const { repo, repoConfig, repoConfigs, dataDir, outputDir, maxAgeHours } = options;
+  validateMaxAgeHours(maxAgeHours);
 
   const slug = repoSlug(repo);
   const clustersPath = resolve(dataDir, "aggregated", slug, "clusters.json");
 
-  const aggregation = readJSON<RepoAggregation>(clustersPath);
+  const aggregation = readJSON(clustersPath, repoAggregation(repo));
   if (!aggregation || aggregation.clusters.length === 0) {
     throw new MissingAggregatedDataError(repo, clustersPath);
   }
@@ -152,14 +161,12 @@ export async function generateReports(
     const suffix = lang === "zh" ? ".zh" : "";
 
     const latestDir = resolve(outputDir, "latest");
-    mkdirSync(latestDir, { recursive: true });
     const latestPath = resolve(latestDir, `${slug}${suffix}.md`);
-    writeFileSync(latestPath, report, "utf-8");
+    writeAtomic(latestPath, report);
 
     const archiveDir = resolve(outputDir, "archive", week);
-    mkdirSync(archiveDir, { recursive: true });
     const archivePath = resolve(archiveDir, `${slug}${suffix}.md`);
-    writeFileSync(archivePath, report, "utf-8");
+    writeAtomic(archivePath, report);
 
     logger.info(`${lang.toUpperCase()} report written to ${latestPath}`);
   }
@@ -363,17 +370,20 @@ function writeReadmeFile(
     let readme = readFileSync(path, "utf-8");
     const startIdx = readme.indexOf(marker.start);
     const endIdx = readme.indexOf(marker.end);
-    if (startIdx !== -1 && endIdx !== -1) {
+    if (startIdx === -1 && endIdx === -1) {
+      readme += "\n\n" + content.section;
+    } else if (startIdx < 0 || endIdx <= startIdx ||
+        startIdx !== readme.lastIndexOf(marker.start) || endIdx !== readme.lastIndexOf(marker.end)) {
+      throw new Error(`Invalid snapshot markers in ${path}`);
+    } else {
       readme =
         readme.slice(0, startIdx) +
         content.section +
         readme.slice(endIdx + marker.end.length);
-    } else {
-      readme += "\n\n" + content.section;
     }
-    writeFileSync(path, readme, "utf-8");
+    writeAtomic(path, readme);
   } else {
-    writeFileSync(path, content.fullPage, "utf-8");
+    writeAtomic(path, content.fullPage);
   }
 }
 

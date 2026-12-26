@@ -23,7 +23,7 @@ export async function runCommand(
   options: RunCommandOptions
 ): Promise<void> {
   const configs = loadRepoConfigs(options.config);
-  const repos = repo ? [repo] : configs.map((c) => c.repo);
+  const repos = repo !== undefined ? [repo] : configs.map((c) => c.repo);
   let succeededRepos = 0;
   let failedRepos = 0;
 
@@ -78,6 +78,10 @@ export async function runCommand(
       }
       if (analyzeResult.errors > 0 && analyzeResult.errors > analyzeResult.newAnalyses) {
         throw new Error("More than half of new analyses failed. Keeping previous reports.");
+      }
+
+      if (analyzeResult.totalAnalyzed === 0) {
+        throw new Error(`No usable analyses for ${r} in the requested window`);
       }
 
       // Step 3: Aggregate

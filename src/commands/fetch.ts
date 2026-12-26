@@ -18,7 +18,7 @@ export async function fetchCommand(
   options: FetchCommandOptions
 ): Promise<void> {
   const configs = loadRepoConfigs(options.config);
-  const repos = repo ? [repo] : configs.map((c) => c.repo);
+  const repos = repo !== undefined ? [repo] : configs.map((c) => c.repo);
   const validRepos = repos.filter((r) => {
     if (!configs.find((c) => c.repo === r)) {
       logger.warn(`Repository ${r} not found in config, skipping`);
@@ -38,6 +38,7 @@ export async function fetchCommand(
   let authFailed = false;
 
   await mapWithConcurrency(validRepos, options.parallel, async (r, index) => {
+    if (authFailed) return;
     try {
       const result = await fetchIssues({
         repo: r,

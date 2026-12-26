@@ -1,3 +1,5 @@
+import { analysisCache, rawIssue } from "../schemas/artifacts.js";
+import { cutoffTime } from "../utils/dates.js";
 import { z } from "zod";
 import { resolve } from "node:path";
 import type { RawIssue } from "../models/issue.js";
@@ -51,24 +53,24 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
   const cachePath = resolve(dataDir, "analyzed", slug, "analyses.json");
 
   // Load issues, optionally filter by date
-  let issues = readJSON<RawIssue[]>(issuesPath);
+  let issues = readJSON(issuesPath, rawIssue.array());
   if (!issues || issues.length === 0) {
     throw new Error(
       `No issues found at ${issuesPath}. Run 'ryu fetch ${repo}' first.`
     );
   }
 
-  if (since) {
-    const sinceDate = new Date(since);
-    issues = issues.filter((i) => new Date(i.created_at) >= sinceDate);
+  if (since !== undefined) {
+    const sinceDate = cutoffTime(since);
+    issues = issues.filter((i) => Date.parse(i.created_at) >= sinceDate);
     logger.info(`Filtered to ${issues.length} issues since ${since}`);
   }
 
   if (options.limit) issues = issues.slice(0, options.limit);
 
   // Load existing analyses
-  let cache = readJSON<AnalysisCache>(cachePath);
-  if (!cache || reAnalyze) {
+  let cache = reAnalyze ? null : readJSON(cachePath, analysisCache(repo));
+  if (!cache) {
     cache = {
       repo,
       last_analyzed: new Date().toISOString(),
@@ -83,9 +85,10 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
   const toAnalyze = issues.filter((issue) => {
     if (reAnalyze) return true;
     const cachedVersion = cache!.issue_versions[issue.number];
-    return !cachedVersion || cachedVersion !== issue.updated_at;
+    return !existingMap.has(issue.number) || !cachedVersion || cachedVersion !== issue.updated_at;
   });
 
+  const skipped = issues.length - toAnalyze.length;
   logger.info(`Analyzing issues for ${repo}`, {
     total: issues.length,
     toAnalyze: toAnalyze.length,
@@ -96,7 +99,7 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
     logger.info("All issues already analyzed, skipping");
     return {
       repo,
-      totalAnalyzed: cache.analyses.length,
+      totalAnalyzed: skipped,
       newAnalyses: 0,
       skipped: issues.length,
       errors: 0,
@@ -187,9 +190,9 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
 
   return {
     repo,
-    totalAnalyzed: updatedCache.analyses.length,
+    totalAnalyzed: skipped + newCount,
     newAnalyses: newCount,
-    skipped: issues.length - toAnalyze.length,
+    skipped,
     errors: errorCount,
     attempted: toAnalyze.length,
     authErrors: authErrorCount,

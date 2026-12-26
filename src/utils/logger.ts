@@ -22,6 +22,15 @@ export function setLogLevel(level: LogLevel): void {
   currentLevel = level;
 }
 
+function formatValue(value: unknown): string {
+  if (typeof value === "string" || typeof value === "bigint") return String(value);
+  try {
+    return JSON.stringify(value, (_, field) => typeof field === "bigint" ? String(field) : field);
+  } catch {
+    return "[unserializable]";
+  }
+}
+
 function log(level: LogLevel, message: string, data?: Record<string, unknown>): void {
   if (LEVEL_ORDER[level] < LEVEL_ORDER[currentLevel]) return;
 
@@ -31,7 +40,7 @@ function log(level: LogLevel, message: string, data?: Record<string, unknown>): 
 
   if (data) {
     const compact = Object.entries(data)
-      .map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`)
+      .map(([k, v]) => `${k}=${formatValue(v)}`)
       .join(" ");
     console.log(`${prefix} ${message} ${"\x1b[90m"}${compact}${RESET}`);
   } else {

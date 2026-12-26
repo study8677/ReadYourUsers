@@ -1,3 +1,28 @@
-// Commander calls option parsers as parser(value, previousValue). Passing
-// parseInt directly makes the previous value (the default) act as the radix.
-export const parseDecimalInt = (value: string): number => Number.parseInt(value, 10);
+import { InvalidArgumentError } from "commander";
+import { RepoName } from "./config/repos.js";
+import { isoDate } from "./utils/dates.js";
+
+export function parseDecimalInt(value: string): number {
+  const n = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n < 1) {
+    throw new InvalidArgumentError("Expected a positive integer.");
+  }
+  return n;
+}
+
+export function parseSimilarity(value: string): number {
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || Number(value) > 1) {
+    throw new InvalidArgumentError("Expected a similarity between 0 and 1.");
+  }
+  return Number(value);
+}
+
+export function parseRepo(value: string): string {
+  if (!RepoName.safeParse(value).success) throw new InvalidArgumentError("Expected owner/repo.");
+  return value;
+}
+
+export function parseSince(value: string): string {
+  if (!isoDate.safeParse(value).success) throw new InvalidArgumentError("Expected an ISO 8601 date.");
+  return value;
+}

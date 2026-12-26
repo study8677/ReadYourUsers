@@ -19,7 +19,7 @@ export async function generateCommand(
   options: GenerateCommandOptions
 ): Promise<void> {
   const configs = loadRepoConfigs(options.config);
-  const repos = repo ? [repo] : configs.map((c) => c.repo);
+  const repos = repo !== undefined ? [repo] : configs.map((c) => c.repo);
   let generatedCount = 0;
 
   for (const r of repos) {

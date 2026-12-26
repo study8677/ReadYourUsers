@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { writeJSON } from "./utils/cache.js";
 import { loadRepoConfigs } from "./config/repos.js";
 
 async function preview(): Promise<void> {
@@ -27,7 +28,7 @@ async function preview(): Promise<void> {
   mkdirSync(resolve(root, "config"), { recursive: true });
   process.chdir(root);
   const config = "config/repos.json";
-  writeFileSync(config, JSON.stringify({ repos }));
+  writeJSON(config, { repos });
   await runCommand(undefined, {
     config, dataDir: "data", outputDir: "reports", concurrency: 1,
     maxPages: 1, limit: 20, sinceDays: 30, minClusterSize: 1,
