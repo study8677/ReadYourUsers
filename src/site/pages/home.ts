@@ -20,30 +20,39 @@ export function buildHomePage(uiLang: UiLang, defaultEntry: SiteReportEntry, lat
   const aggregation = defaultEntry.aggregation;
   if (!aggregation) throw new Error("Default homepage aggregation missing");
 
+  if (aggregation.clusters.length === 0) {
+    return pageTemplate({
+      uiLang, title: defaultEntry.displayName, description: t.productNeedsEmpty,
+      body: `<h1>${escapeHtml(defaultEntry.displayName)}</h1><p>${t.productNeedsEmpty}</p>`,
+      depth: 1, routePath: routeFor(uiLang, "index.html"),
+      alternateRoutePath: routeFor(uiLang === "en" ? "zh" : "en", "index.html"),
+    });
+  }
+
   const topClusters = [...aggregation.clusters].sort((a, b) => b.demand_score - a.demand_score).slice(0, 6);
   const topFive = topClusters.slice(0, 5);
   const risingClusters = [...aggregation.clusters].filter((c) => c.rising_score > 1).sort((a, b) => b.rising_score - a.rising_score).slice(0, 5);
   const topByVolume = [...aggregation.clusters].sort((a, b) => b.volume - a.volume).slice(0, 1);
   const recentWeeks = Array.from(archiveWeeks.keys()).sort().reverse().slice(0, 8);
   const otherRepos = latestEntries.filter((entry) => entry.slug !== defaultEntry.slug && entry.reportLang === COPY_BY_UI_LANG[uiLang]);
-  const latestReportRoute = `${routeFor(uiLang, `latest/${defaultEntry.slug}.html`)}`;
-  const latestMarkdownRoute = `reports/latest/${defaultEntry.slug}${uiLang === "zh" ? ".zh" : ""}.md`;
+  const latestReportRoute = `${routeFor(uiLang, `latest/${escapeHtml(defaultEntry.slug)}.html`)}`;
+  const latestMarkdownRoute = `reports/latest/${escapeHtml(defaultEntry.slug)}${uiLang === "zh" ? ".zh" : ""}.md`;
   const strongestDemand = topClusters[0];
   const biggestVolume = topByVolume[0] ?? topClusters[0];
   const fastestRising = risingClusters[0];
-  const heroTitle = t.heroTitle
-    .replace("{name}", escapeHtml(defaultEntry.displayName))
-    .replace("{topDemand}", escapeHtml(shortTitle(strongestDemand.title)));
-  const heroCopy = t.heroCopy
-    .replaceAll("{topVolume}", `<strong>${escapeHtml(shortTitle(biggestVolume.title))}</strong>`)
-    .replaceAll("{topDemand}", `<strong>${escapeHtml(shortTitle(strongestDemand.title))}</strong>`);
+  const heroTitle = t.heroTitle.replace(/\{name\}|\{topDemand\}/g, key =>
+    key === "{name}" ? defaultEntry.displayName : shortTitle(strongestDemand.title));
+  const heroCopy = t.heroCopy.replace(/\{topVolume\}|\{topDemand\}/g, key => {
+    const cluster = key === "{topVolume}" ? biggestVolume : strongestDemand;
+    return `<strong>${escapeHtml(shortTitle(cluster.title))}</strong>`;
+  });
 
   const body = `
     <section class="hero">
       <div>
         <p class="eyebrow">${t.heroEyebrow}</p>
-        <h1>${heroTitle}</h1>
-        <p class="hero-copy">${heroCopy.replace("{name}", escapeHtml(defaultEntry.displayName))}</p>
+        <h1>${escapeHtml(heroTitle)}</h1>
+        <p class="hero-copy">${heroCopy}</p>
         <div class="hero-actions">
           <a class="button primary" href="../${latestReportRoute}">${t.heroPrimary}</a>
           <a class="button" href="../${routeFor(uiLang, "archive/index.html")}">${t.heroSecondary}</a>
@@ -94,8 +103,8 @@ export function buildHomePage(uiLang: UiLang, defaultEntry: SiteReportEntry, lat
             <h2>${t.topFiveTitle}</h2>
           </div>
           <div class="report-links">
-            <a href="../${routeFor("en", `latest/${defaultEntry.slug}.html`)}">${t.reportEn}</a>
-            <a href="../${routeFor("zh", `latest/${defaultEntry.slug}.html`)}">${t.reportZh}</a>
+            <a href="../${routeFor("en", `latest/${escapeHtml(defaultEntry.slug)}.html`)}">${t.reportEn}</a>
+            <a href="../${routeFor("zh", `latest/${escapeHtml(defaultEntry.slug)}.html`)}">${t.reportZh}</a>
             <a href="../${latestMarkdownRoute}">${t.markdown}</a>
           </div>
         </div>
@@ -125,7 +134,7 @@ export function buildHomePage(uiLang: UiLang, defaultEntry: SiteReportEntry, lat
               otherRepos.length > 0
                 ? otherRepos
                     .map(
-                      (entry) => `<li><a href="../${routeFor(uiLang, `latest/${entry.slug}.html`)}">${escapeHtml(entry.displayName)}</a><span>${formatDate(entry.aggregation?.generated_at)}</span></li>`
+                      (entry) => `<li><a href="../${routeFor(uiLang, `latest/${escapeHtml(entry.slug)}.html`)}">${escapeHtml(entry.displayName)}</a><span>${formatDate(entry.aggregation?.generated_at)}</span></li>`
                     )
                     .join("")
                 : `<li><span>${t.otherEmpty}</span></li>`
@@ -138,7 +147,7 @@ export function buildHomePage(uiLang: UiLang, defaultEntry: SiteReportEntry, lat
           <h2>${t.historyTitle}</h2>
           <ul class="link-list">
             ${recentWeeks
-              .map((week) => `<li><a href="../${routeFor(uiLang, `archive/index.html#${week}`)}">${week}</a><span>${archiveWeeks.get(week)?.length ?? 0} ${t.reportsCount}</span></li>`)
+              .map((week) => `<li><a href="../${routeFor(uiLang, `archive/index.html#${escapeHtml(week)}`)}">${escapeHtml(week)}</a><span>${archiveWeeks.get(week)?.length ?? 0} ${t.reportsCount}</span></li>`)
               .join("")}
           </ul>
         </section>

@@ -1,6 +1,6 @@
 import { topics, type Feedback } from "../../pipeline/feedback.js";
 import type { UiLang } from "../i18n.js";
-import { pageTemplate } from "../html.js";
+import { pageTemplate, scriptJSON, formatDate } from "../html.js";
 
 export function feedbackPage(lang: UiLang, data: Feedback, compare = false) {
   const zh = lang === "zh";
@@ -20,7 +20,7 @@ export function feedbackPage(lang: UiLang, data: Feedback, compare = false) {
     `检查了 ${data.sampled} 个产品仓库。每个仓库取最新一页（含 PR 共 100 项），只保留采样前 7 天内新建的 Issue，剔除 PR 和标记为 [bot] 的账号。活跃仓库可能只覆盖几小时。每条标题按关键词归入首个匹配主题，未匹配的条目单列。提报账号按 GitHub 账号去重，未关闭仅表示采样时的状态。验证问题是调研建议。点击原帖核对实际需求。`,
     `Checked ${data.sampled} repositories. We take the newest page per repository (100 entries including PRs), keep issues opened within seven days, and exclude PRs and [bot] accounts. Busy repositories may cover only hours. Each title goes to its first keyword match or stays unclassified. Reporters are distinct GitHub accounts. Status reflects collection time. Research questions are suggestions. Check the source before drawing conclusions.`);
   const dashboard = `<section class="radar-head">
-    <div><div class="period">${label("7 天样本","7-DAY SAMPLE")} &nbsp; / &nbsp; ${data.from.slice(0,10)} — ${data.to.slice(0,10)} UTC</div>
+    <div><div class="period">${label("7 天样本","7-DAY SAMPLE")} &nbsp; / &nbsp; ${formatDate(data.from)} — ${formatDate(data.to)} UTC</div>
       <h1>${title}</h1><p>${description}</p>
       <div class="sample-info">${label(`${authors} 个提报账号`,`${authors} reporters`)} <span>·</span>
         <button id="method">${label("查看采样方法","Sampling method")} ↗</button></div>
@@ -37,7 +37,7 @@ export function feedbackPage(lang: UiLang, data: Feedback, compare = false) {
     <div id="filters"></div>
     <div id="results"></div>
     <noscript>${label("启用 JavaScript 查看主题与原帖。","Enable JavaScript to browse topics and issues.")}</noscript>
-    <script id="dataset" type="application/json">${JSON.stringify({lang,compare,labels}).replaceAll("<","\\u003c")}</script>
+    <script id="dataset" type="application/json">${scriptJSON({lang,compare,labels})}</script>
     <script src="${assets}/feedback-data.js"></script>
     <script src="${assets}/feedback.js"></script>
   </div>`;

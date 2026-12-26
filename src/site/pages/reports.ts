@@ -25,14 +25,14 @@ export function buildLatestIndex(uiLang: UiLang, entries: SiteReportEntry[]): st
     .map(
       (entry) => `<article class="repo-card">
       <div class="repo-card-head">
-        <h2><a href="./${entry.slug}.html">${escapeHtml(entry.displayName)}</a></h2>
+        <h2><a href="./${escapeHtml(entry.slug)}.html">${escapeHtml(entry.displayName)}</a></h2>
         <span>${formatDate(entry.aggregation?.generated_at)}</span>
       </div>
       <p>${entry.aggregation?.total_issues_analyzed ?? 0} ${t.repoCardIssues} · ${entry.aggregation?.clusters.length ?? 0} ${t.repoCardClusters}</p>
       <div class="report-links">
-        <a href="../../${routeFor("en", `latest/${entry.slug}.html`)}">${t.reportEn}</a>
-        <a href="../../${routeFor("zh", `latest/${entry.slug}.html`)}">${t.reportZh}</a>
-        <a href="../../reports/latest/${entry.slug}${uiLang === "zh" ? ".zh" : ""}.md">${t.markdown}</a>
+        <a href="../../${routeFor("en", `latest/${escapeHtml(entry.slug)}.html`)}">${t.reportEn}</a>
+        <a href="../../${routeFor("zh", `latest/${escapeHtml(entry.slug)}.html`)}">${t.reportZh}</a>
+        <a href="../../reports/latest/${escapeHtml(entry.slug)}${uiLang === "zh" ? ".zh" : ""}.md">${t.markdown}</a>
       </div>
     </article>`
     )
@@ -55,12 +55,12 @@ export function buildArchiveIndex(uiLang: UiLang, archiveWeeks: Map<string, Site
   const sections = weeks
     .map((week) => {
       const entries = (archiveWeeks.get(week) ?? []).filter((entry) => entry.reportLang === COPY_BY_UI_LANG[uiLang]);
-      return `<section class="panel archive-panel" id="${week}">
-      <div class="panel-header"><h2>${week}</h2><span>${entries.length} ${t.reportsCount}</span></div>
+      return `<section class="panel archive-panel" id="${escapeHtml(week)}">
+      <div class="panel-header"><h2>${escapeHtml(week)}</h2><span>${entries.length} ${t.reportsCount}</span></div>
       <ul class="archive-list">
         ${entries
           .map(
-            (entry) => `<li><a href="./${week}/${entry.slug}.html">${escapeHtml(entry.displayName)}</a><span><a href="../../${routeFor("en", `archive/${week}/${entry.slug}.html`)}">${t.reportEn}</a> · <a href="../../${routeFor("zh", `archive/${week}/${entry.slug}.html`)}">${t.reportZh}</a> · <a href="../../reports/archive/${week}/${entry.slug}${uiLang === "zh" ? ".zh" : ""}.md">${t.markdown}</a></span></li>`
+            (entry) => `<li><a href="./${escapeHtml(week)}/${escapeHtml(entry.slug)}.html">${escapeHtml(entry.displayName)}</a><span><a href="../../${routeFor("en", `archive/${escapeHtml(week)}/${escapeHtml(entry.slug)}.html`)}">${t.reportEn}</a> · <a href="../../${routeFor("zh", `archive/${escapeHtml(week)}/${escapeHtml(entry.slug)}.html`)}">${t.reportZh}</a> · <a href="../../reports/archive/${escapeHtml(week)}/${escapeHtml(entry.slug)}${uiLang === "zh" ? ".zh" : ""}.md">${t.markdown}</a></span></li>`
           )
           .join("")}
       </ul>
@@ -95,11 +95,11 @@ export function buildReportPage(uiLang: UiLang, entry: SiteReportEntry): string 
     ? routeFor(uiLang, `archive/${entry.week}/${entry.slug}.html`)
     : routeFor(uiLang, `latest/${entry.slug}.html`);
   const printHref = entry.week ? "" : `${base}/${routeFor(uiLang, `print/${entry.slug}.html`)}`;
-  const pdfLink = printHref ? `<a href="${printHref}" target="_blank">${t.downloadPdf}</a>` : "";
+  const pdfLink = printHref ? `<a href="${escapeHtml(printHref)}" target="_blank">${t.downloadPdf}</a>` : "";
   const date = formatDate(entry.aggregation?.generated_at);
   const note = date ? (uiLang === "zh" ? "底层分析日期 " : "Underlying analysis date ") + date :
     (uiLang === "zh" ? "历史归档 · 报告生成日期不代表重新采集了数据" : "Archive · The report date may differ from the collection date");
-  const body = `<section class="page-intro narrow"><p>${note}</p><p class="eyebrow">${entry.week ? t.reportPageArchive : t.reportPageLatest}</p><h1>${escapeHtml(reportLabel)}</h1><div class="report-links">${pdfLink}<a href="${rawHref}">${t.rawMarkdown}</a><a href="${alternateHref}">${uiLang === "en" ? t.switchToChinese : t.switchToEnglish}</a></div></section><article class="markdown-body">${html}</article>`;
+  const body = `<section class="page-intro narrow"><p>${note}</p><p class="eyebrow">${entry.week ? t.reportPageArchive : t.reportPageLatest}</p><h1>${escapeHtml(reportLabel)}</h1><div class="report-links">${pdfLink}<a href="${escapeHtml(rawHref)}">${t.rawMarkdown}</a><a href="${escapeHtml(alternateHref)}">${uiLang === "en" ? t.switchToChinese : t.switchToEnglish}</a></div></section><article class="markdown-body">${html}</article>`;
 
   return pageTemplate({
     uiLang,

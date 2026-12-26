@@ -73,7 +73,7 @@ export function buildComparePage(
 
       return `<article class="repo-card">
         <div class="repo-card-head">
-          <h2><a href="../products/${product.slug}.html">${escapeHtml(product.displayName)}</a></h2>
+          <h2><a href="../products/${escapeHtml(product.slug)}.html">${escapeHtml(product.displayName)}</a></h2>
           <span>${formatDate(product.generatedAt)}</span>
         </div>
         <p>${escapeHtml(topNeed?.summary ?? "")}</p>
