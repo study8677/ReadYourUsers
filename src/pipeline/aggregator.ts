@@ -41,7 +41,7 @@ export interface AggregateOptions {
 /** Create a deterministic cluster ID */
 function makeClusterId(needs: string[]): string {
   const hash = createHash("sha256")
-    .update(needs.sort().join("|"))
+    .update([...needs].sort().join("|"))
     .digest("hex");
   return hash.slice(0, 12);
 }
