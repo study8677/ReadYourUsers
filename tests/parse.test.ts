@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import { describe, expect, it } from "vitest";
-import { parseDecimalInt } from "../src/parse.js";
+import { parseDecimalInt, parseWorkerCount } from "../src/parse.js";
 
 describe("parseDecimalInt", () => {
   it("parses in base 10", () => {
@@ -41,5 +41,15 @@ describe("parseDecimalInt as a Commander option parser with defaults", () => {
 
   it("uses the last value of a repeated option", () => {
     expect(parse(["--since-days", "14", "--since-days", "7"]).sinceDays).toBe(7);
+  });
+});
+
+describe("parseWorkerCount", () => {
+  it.each(["-1", "0", "1.5", "3workers", "9007199254740992"])("rejects %s", (input) => {
+    expect(() => parseWorkerCount(input)).toThrow("positive integer");
+  });
+
+  it("parses decimal counts with leading zeros", () => {
+    expect(parseWorkerCount("010")).toBe(10);
   });
 });
