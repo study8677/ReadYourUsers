@@ -1,22 +1,40 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+const normalizeNewlines = (content: string): string => content.replace(/\r\n/g, "\n");
+
+const TEAMO_SETUP_BLOCK = [
+  "LLM_PROVIDER=openai",
+  "OPENAI_API_KEY=your_teamorouter_key",
+  "OPENAI_BASE_URL=https://api.teamorouter.com/v1",
+  "ANALYSIS_MODEL=gemini-4-hydrogen-free",
+  "AGGREGATION_MODEL=gemini-4-hydrogen-free",
+].join("\n");
+
 describe("public docs and automation", () => {
+  it("normalizes LF and CRLF line endings while still rejecting altered setup blocks", () => {
+    const lfDoc = `## Setup\n\n${TEAMO_SETUP_BLOCK}\n`;
+    const crlfDoc = lfDoc.replace(/\n/g, "\r\n");
+    const changedValueDoc = crlfDoc.replace("gemini-4-hydrogen-free", "other-model");
+    const missingLineDoc = crlfDoc.replace("OPENAI_BASE_URL=https://api.teamorouter.com/v1\r\n", "");
+    const reorderedLinesDoc = `## Setup\r\n\r\n${TEAMO_SETUP_BLOCK.split("\n").reverse().join("\r\n")}\r\n`;
+
+    expect(normalizeNewlines(lfDoc)).toContain(TEAMO_SETUP_BLOCK);
+    expect(normalizeNewlines(crlfDoc)).toContain(TEAMO_SETUP_BLOCK);
+    expect(normalizeNewlines(changedValueDoc)).not.toContain(TEAMO_SETUP_BLOCK);
+    expect(normalizeNewlines(missingLineDoc)).not.toContain(TEAMO_SETUP_BLOCK);
+    expect(normalizeNewlines(reorderedLinesDoc)).not.toContain(TEAMO_SETUP_BLOCK);
+  });
+
   it("keeps README copy, generator snapshots, and workflow defaults aligned", () => {
-    const readme = readFileSync("README.md", "utf-8");
-    const readmeZh = readFileSync("README.zh.md", "utf-8");
+    const readme = normalizeNewlines(readFileSync("README.md", "utf-8"));
+    const readmeZh = normalizeNewlines(readFileSync("README.zh.md", "utf-8"));
     const workflow = readFileSync(".github/workflows/weekly-report.yml", "utf-8");
     const generator = readFileSync("src/pipeline/generator.ts", "utf-8");
     const constants = readFileSync("src/config/constants.ts", "utf-8");
     const readmeTemplates = readFileSync("src/pipeline/readme-templates.ts", "utf-8");
 
-    const teamoSetupBlock = [
-      "LLM_PROVIDER=openai",
-      "OPENAI_API_KEY=your_teamorouter_key",
-      "OPENAI_BASE_URL=https://api.teamorouter.com/v1",
-      "ANALYSIS_MODEL=gemini-4-hydrogen-free",
-      "AGGREGATION_MODEL=gemini-4-hydrogen-free",
-    ].join("\n");
+    const teamoSetupBlock = TEAMO_SETUP_BLOCK;
 
     const observatoryOutputLines = [
       "reports/latest/<repo>.md",
