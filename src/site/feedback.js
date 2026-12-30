@@ -155,7 +155,16 @@
       pick(el.dataset.topic);
       if (event.detail === 0) [...results.querySelectorAll("[data-topic]")].find(button=>button.dataset.topic===el.dataset.topic)?.focus();
     };
-    for(const el of results.querySelectorAll("[data-repo]")) el.onclick=()=>{repo.value=repo.value===el.dataset.repo?"":el.dataset.repo; limit=6; render()};
+    for(const el of results.querySelectorAll("[data-repo]")) el.onclick=event=>{
+      const product=el.dataset.repo;
+      repo.value=repo.value===product?"":product;
+      limit=6;
+      render();
+      if (event.detail === 0) {
+        const button = [...results.querySelectorAll("[data-repo]")].find(button=>button.dataset.repo===product);
+        (button || repo).focus();
+      }
+    };
     if ($("#more")) $("#more").onclick = event => {
       const firstNew = limit;
       limit += 10;

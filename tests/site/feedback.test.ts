@@ -269,6 +269,76 @@ describe("feedback sample", () => {
     expect(sharedTopic.evidenceCount()).toBe(6);
   });
 
+  it("preserves focus only for keyboard product facet activation", () => {
+    const script = readFileSync("src/site/feedback.js", "utf8");
+    const run = () => {
+      const focused: string[] = [];
+      const handlers: Record<string, (event: { detail: number }) => void> = {};
+      const repo = { value: "", focus: () => focused.push("repo") };
+      const results: any = {
+        innerHTML: "",
+        querySelectorAll: (selector: string) => selector === "[data-repo]"
+          ? [...results.innerHTML.matchAll(/data-repo="([^"]+)"/g)].map(([, product]) => ({
+            dataset: { repo: product },
+            get onclick() { return handlers[product]; },
+            set onclick(handler) { handlers[product] = handler; },
+            focus: () => focused.push(product),
+          })) : [],
+      };
+      const els: Record<string, any> = {
+        "#dataset": { textContent: JSON.stringify({ lang: "en", compare: false, labels: [
+          { id: "a", title: "Topic A", question: "QA?" }, { id: "b", title: "Topic B", question: "QB?" },
+        ] }) },
+        "#filters": { innerHTML: "" }, "#results": results,
+        "#method": {}, "#sampling": { showModal() {} }, ".lang-switch": { search: "" },
+        "#repo": repo, "#search": { value: "" }, "#state": { value: "open", selectedOptions: [{ textContent: "Open" }] },
+        "#reset": {}, "#order": {}, "#mobile-topic": {}, "#brief": {},
+      };
+      const document = { querySelector: (selector: string) => els[selector] ?? null };
+      // Five products with two issues each fill the facet list, so "org/rare" is shown only while it is selected.
+      const products = ["org/a", "odd/[x]", "org/c", "org/d", "org/e", "org/rare"];
+      const issues = products.flatMap((product, i) => (product === "org/rare" ? ["a"] : ["a", "b"]).map((topic, j) => ({
+        repo: product, number: i * 2 + j + 1, title: `Issue ${i}-${j}`, author: i * 2 + j + 1, comments: 1, open: true, topic, date: "2026-12-10",
+      })));
+      const window = { feedbackData: {
+        products: products.map(product => ({ repo: product, name: product })), issues, from: "2026-12-06", to: "2026-12-13",
+      } };
+      new Function("document", "window", "location", "history", "URLSearchParams", script)(
+        document, window, { search: "", protocol: "https:", href: "https://example.test/" }, { replaceState() {} }, URLSearchParams,
+      );
+      return { focused, handlers, repo, results, els };
+    };
+
+    const { focused, handlers, repo, results, els } = run();
+    const shown = (product: string) => results.innerHTML.includes(`data-repo="${product}"`);
+    expect(focused).toEqual([]);
+
+    handlers["odd/[x]"]({ detail: 0 });
+    expect(repo.value).toBe("odd/[x]");
+    expect(focused).toEqual(["odd/[x]"]);
+    handlers["odd/[x]"]({ detail: 0 });
+    expect(repo.value).toBe("");
+    expect(focused).toEqual(["odd/[x]", "odd/[x]"]);
+
+    focused.length = 0;
+    handlers["org/a"]({ detail: 1 });
+    expect(repo.value).toBe("org/a");
+    handlers["org/a"]({ detail: 1 });
+    expect(repo.value).toBe("");
+    els["#search"].value = "Issue";
+    els["#search"].oninput();
+    expect(focused).toEqual([]);
+
+    expect(shown("org/rare")).toBe(false);
+    repo.value = "org/rare";
+    els["#search"].oninput();
+    expect(shown("org/rare")).toBe(true);
+    handlers["org/rare"]({ detail: 0 });
+    expect(repo.value).toBe("");
+    expect(shown("org/rare")).toBe(false);
+    expect(focused).toEqual(["repo"]);
+  });
+
   for (const lang of ["en", "zh"] as const) {
     for (const protocol of ["file:", "https:"] as const) {
       it(`${lang}: copies current and reset brief filters on ${protocol}`, async () => {
