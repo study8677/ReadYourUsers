@@ -339,6 +339,87 @@ describe("feedback sample", () => {
     expect(focused).toEqual(["repo"]);
   });
 
+  it("preserves focus only for keyboard activation of the unclassified shortcut", () => {
+    const script = readFileSync("src/site/feedback.js", "utf8");
+    const run = (initialSearch = "") => {
+      const focused: number[] = [];
+      // Each render replaces the results markup, so the shortcut is a new element
+      // per generation; recording the generation proves focus lands on the new one.
+      let generation = 0;
+      let currentUnknown: any = null;
+      const results: any = {
+        _innerHTML: "",
+        get innerHTML() { return this._innerHTML; },
+        set innerHTML(value: string) { this._innerHTML = value; generation++; currentUnknown = null; },
+        querySelectorAll: () => [],
+      };
+      const unknown = () => {
+        if (!results.innerHTML.includes('id="unknown"')) return null;
+        if (!currentUnknown) {
+          const renderedIn = generation;
+          currentUnknown = { onclick: null, focus: () => focused.push(renderedIn) };
+        }
+        return currentUnknown;
+      };
+      const els: Record<string, any> = {
+        "#dataset": { textContent: JSON.stringify({ lang: "en", compare: false, labels: [
+          { id: "a", title: "Topic A", question: "QA?" },
+        ] }) },
+        "#filters": { innerHTML: "" }, "#results": results,
+        "#method": {}, "#sampling": { showModal() {} }, ".lang-switch": { search: "" },
+        "#repo": { value: "" }, "#search": { value: "" },
+        "#state": { value: "open", selectedOptions: [{ textContent: "Open" }] },
+        "#reset": {}, "#order": {}, "#mobile-topic": {}, "#brief": {},
+      };
+      const document = { querySelector: (selector: string) =>
+        selector === "#unknown" ? unknown() : els[selector] ?? null };
+      const window = { feedbackData: {
+        products: [{ repo: "org/a", name: "A" }],
+        issues: [
+          { repo: "org/a", number: 1, title: "Fictional classified report one", author: 1, comments: 1, open: true, topic: "a", date: "2026-12-10" },
+          { repo: "org/a", number: 2, title: "Fictional classified report two", author: 2, comments: 1, open: true, topic: "a", date: "2026-12-10" },
+          { repo: "org/a", number: 3, title: "Fictional unclassified report one", author: 3, comments: 1, open: true, topic: "other", date: "2026-12-10" },
+          { repo: "org/a", number: 4, title: "Fictional unclassified report two", author: 3, comments: 1, open: true, topic: "other", date: "2026-12-10" },
+        ],
+        from: "2026-12-06", to: "2026-12-13",
+      } };
+      const replaced: string[] = [];
+      const history = { replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) };
+      new Function("document", "window", "location", "history", "URLSearchParams", script)(
+        document, window, { search: initialSearch, protocol: "https:", href: "https://example.test/" }, history, URLSearchParams,
+      );
+      return { els, results, replaced, focused, unknown, generation: () => generation };
+    };
+
+    const app = run();
+    expect(app.results.innerHTML).toContain("<h2>Topic A</h2>");
+    expect(app.focused).toEqual([]);
+
+    const beforeKeyboard = app.unknown();
+    const generationBeforeKeyboard = app.generation();
+    beforeKeyboard.onclick({ detail: 0 });
+    expect(app.results.innerHTML).toContain("<h2>Unclassified</h2>");
+    expect(app.results.innerHTML).toContain('data-topic="other" aria-pressed="true"');
+    expect(app.replaced.at(-1)).toBe("?state=open&topic=other");
+    expect(app.unknown()).not.toBe(beforeKeyboard);
+    expect(app.focused).toEqual([generationBeforeKeyboard + 1]);
+
+    // Resetting and mouse activation select topics without moving focus.
+    app.els["#reset"].onclick();
+    expect(app.results.innerHTML).toContain("<h2>Topic A</h2>");
+    app.unknown().onclick({ detail: 1 });
+    expect(app.results.innerHTML).toContain("<h2>Unclassified</h2>");
+    expect(app.replaced.at(-1)).toBe("?state=open&topic=other");
+    app.els["#search"].value = "fictional";
+    app.els["#search"].oninput();
+    expect(app.focused).toEqual([generationBeforeKeyboard + 1]);
+
+    // A shared link to the unclassified topic renders without moving focus.
+    const shared = run("?topic=other");
+    expect(shared.results.innerHTML).toContain("<h2>Unclassified</h2>");
+    expect(shared.focused).toEqual([]);
+  });
+
   for (const lang of ["en", "zh"] as const) {
     for (const protocol of ["file:", "https:"] as const) {
       it(`${lang}: copies current and reset brief filters on ${protocol}`, async () => {
