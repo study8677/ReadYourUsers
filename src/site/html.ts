@@ -151,7 +151,7 @@ export function pageTemplate(params: {
   body: string;
   depth: number;
   routePath: string;
-  alternateRoutePath: string;
+  alternateRoutePath?: string;
 }): string {
   const { uiLang, title, description, body, depth, routePath, alternateRoutePath } = params;
   const t = ui[uiLang];
@@ -162,7 +162,16 @@ export function pageTemplate(params: {
   const archiveHref = `${base}/${routeFor(uiLang, "archive/index.html")}`;
   const compareHref = `${base}/${routeFor(uiLang, "compare/index.html")}`;
   const toolsHref = `${base}/${routeFor(uiLang, "tools/index.html")}`;
-  const altHref = `${base}/${alternateRoutePath}`;
+  const altHref = alternateRoutePath ? `${base}/${alternateRoutePath}` : "";
+  const enAltLink = uiLang === "en"
+    ? `<link rel="alternate" hreflang="en" href="${base}/${routePath}" />`
+    : altHref ? `<link rel="alternate" hreflang="en" href="${altHref}" />` : "";
+  const zhAltLink = uiLang === "zh"
+    ? `<link rel="alternate" hreflang="zh" href="${base}/${routePath}" />`
+    : altHref ? `<link rel="alternate" hreflang="zh" href="${altHref}" />` : "";
+  const langSwitch = altHref
+    ? `<a class="lang-switch" href="${altHref}">${uiLang === "en" ? t.switchToChinese : t.switchToEnglish}</a>`
+    : "";
 
   return `<!doctype html>
 <html lang="${t.htmlLang}">
@@ -173,8 +182,8 @@ export function pageTemplate(params: {
     <meta name="description" content="${escapeHtml(description)}" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23073f41'/%3E%3Cpath d='M9 25V13M23 25V10' stroke='white' stroke-width='4'/%3E%3Cpath d='M16 25V7' stroke='%2378f2cb' stroke-width='4'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="${styleHref}" />
-    <link rel="alternate" hreflang="en" href="${uiLang === "en" ? `${base}/${routePath}` : altHref}" />
-    <link rel="alternate" hreflang="zh" href="${uiLang === "zh" ? `${base}/${routePath}` : altHref}" />
+    ${enAltLink}
+    ${zhAltLink}
     <link rel="alternate" hreflang="x-default" href="${base}/index.html" />
   </head>
   <body>
@@ -190,7 +199,7 @@ export function pageTemplate(params: {
             <a href="${archiveHref}">${t.navArchive}</a>
             <a href="${PROJECT_GITHUB_URL}">${t.navGitHub} ↗</a>
           </nav>
-          <a class="lang-switch" href="${altHref}">${uiLang === "en" ? t.switchToChinese : t.switchToEnglish}</a>
+          ${langSwitch}
         </div>
       </header>
       <main>

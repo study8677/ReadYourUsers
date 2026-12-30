@@ -294,9 +294,16 @@ export function buildSite(rootDir = process.cwd()): void {
   writeText(resolve(paths.siteDir, ".nojekyll"), "");
   writeText(resolve(paths.siteDir, "index.html"), rootRedirectPage());
 
+  const latestLangsBySlug = new Map<string, Set<ReportLang>>();
+  for (const e of latestEntries) {
+    if (!latestLangsBySlug.has(e.slug)) latestLangsBySlug.set(e.slug, new Set());
+    latestLangsBySlug.get(e.slug)!.add(e.reportLang);
+  }
   for (const entry of latestEntries) {
     const entryLang: UiLang = entry.routePath.startsWith("en/") ? "en" : "zh";
-    writeText(entry.outputHtmlPath, buildReportPage(entryLang, entry));
+    const altLang: ReportLang = entryLang === "en" ? "zh" : "en";
+    const hasAlternate = latestLangsBySlug.get(entry.slug)?.has(altLang) ?? false;
+    writeText(entry.outputHtmlPath, buildReportPage(entryLang, entry, hasAlternate));
     ensureDir(resolve(entry.outputRawPath, ".."));
     copyFileSync(entry.sourcePath, entry.outputRawPath);
     // Generate print-optimized page for PDF download
@@ -307,8 +314,16 @@ export function buildSite(rootDir = process.cwd()): void {
   }
 
   for (const entries of archiveEntries.values()) {
+    const weekLangsBySlug = new Map<string, Set<ReportLang>>();
+    for (const e of entries) {
+      if (!weekLangsBySlug.has(e.slug)) weekLangsBySlug.set(e.slug, new Set());
+      weekLangsBySlug.get(e.slug)!.add(e.reportLang);
+    }
     for (const entry of entries) {
-      writeText(entry.outputHtmlPath, buildReportPage(entry.routePath.startsWith("en/") ? "en" : "zh", entry));
+      const entryLang: UiLang = entry.routePath.startsWith("en/") ? "en" : "zh";
+      const altLang: ReportLang = entryLang === "en" ? "zh" : "en";
+      const hasAlternate = weekLangsBySlug.get(entry.slug)?.has(altLang) ?? false;
+      writeText(entry.outputHtmlPath, buildReportPage(entryLang, entry, hasAlternate));
       ensureDir(resolve(entry.outputRawPath, ".."));
       copyFileSync(entry.sourcePath, entry.outputRawPath);
     }
@@ -331,7 +346,7 @@ export function buildSite(rootDir = process.cwd()): void {
     );
     writeText(
       absoluteSitePath(paths.siteDir, routeFor(uiLang, "latest/index.html")),
-      buildLatestIndex(uiLang, latestEntries.filter((entry) => entry.routePath.startsWith(`${uiLang}/`)))
+      buildLatestIndex(uiLang, latestEntries.filter((entry) => entry.routePath.startsWith(`${uiLang}/`)), latestEntries)
     );
     writeText(
       absoluteSitePath(paths.siteDir, routeFor(uiLang, "archive/index.html")),
