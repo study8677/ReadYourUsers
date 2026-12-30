@@ -1,6 +1,6 @@
 import { Command } from "commander";
 import { describe, expect, it } from "vitest";
-import { parseDecimalInt, parseWorkerCount } from "../src/parse.js";
+import { parseDecimalInt, parseMaxAgeHours, parseWorkerCount } from "../src/parse.js";
 
 describe("parseDecimalInt", () => {
   it("parses in base 10", () => {
@@ -52,4 +52,17 @@ describe("parseWorkerCount", () => {
   it("parses decimal counts with leading zeros", () => {
     expect(parseWorkerCount("010")).toBe(10);
   });
+});
+
+describe("parseMaxAgeHours", () => {
+  it.each([["24", 24], ["1.5", 1.5], ["0", 0]])("accepts %s", (input, expected) => {
+    expect(parseMaxAgeHours(input)).toBe(expected);
+  });
+
+  it.each(["", "24h", "1.5hours", "Infinity", "NaN", "-1"])(
+    "rejects %j",
+    (input) => {
+      expect(() => parseMaxAgeHours(input)).toThrow("non-negative finite number");
+    }
+  );
 });

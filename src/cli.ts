@@ -3,7 +3,7 @@ import "dotenv/config";
 import { DEFAULT_SIMILARITY_THRESHOLD } from "./config/constants.js";
 import { Command } from "commander";
 import { setLogLevel } from "./utils/logger.js";
-import { parseDecimalInt, parseWorkerCount } from "./parse.js";
+import { parseDecimalInt, parseMaxAgeHours, parseWorkerCount } from "./parse.js";
 import { fetchCommand } from "./commands/fetch.js";
 import { analyzeCommand } from "./commands/analyze.js";
 import { aggregateCommand } from "./commands/aggregate.js";
@@ -70,7 +70,7 @@ program
   .option("--data-dir <path>", "Data directory", "./data")
   .option("--output-dir <path>", "Reports output directory", "./reports")
   .option("--llm-themes", "Use LLM-based semantic theme matching across products")
-  .option("--max-age-hours <n>", "Reject aggregated inputs older than N hours", parseFloat)
+  .option("--max-age-hours <n>", "Reject aggregated inputs older than N hours", parseMaxAgeHours)
   .action(generateCommand);
 
 program
@@ -78,7 +78,7 @@ program
   .description("Verify generated reports and site artifacts are non-empty and fresh")
   .option("--output-dir <path>", "Reports output directory", "./reports")
   .option("--site-dir <path>", "Built Pages site directory to validate")
-  .option("--max-age-hours <n>", "Require reports and cross-product summary to be within N hours", parseFloat)
+  .option("--max-age-hours <n>", "Require reports and cross-product summary to be within N hours", parseMaxAgeHours)
   .option("--require-archive", "Require non-empty archive reports for the current week")
   .option("--expected-week <week>", "Expected archive week string (e.g. 2026-W50)")
   .option("--no-check-readme", "Skip README snapshot check")
