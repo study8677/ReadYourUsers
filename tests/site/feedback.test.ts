@@ -493,6 +493,21 @@ describe("feedback sample", () => {
         });
         expect(changedUrl.pathname).toBe(new URL(base).pathname);
 
+        // A failed copy takes back the "Copied" label of an earlier one.
+        const brief = els["#brief"];
+        const copiedLabel = lang === "zh" ? "已复制" : "Copied";
+        const copyLabel = els["#results"].innerHTML.match(/<button id="brief">([^<]+)/)[1];
+        expect(copyLabel).toBe(lang === "zh" ? "复制调研提纲" : "Copy brief");
+        expect(brief.textContent).toBe(copiedLabel);
+        rejectClipboard = true;
+        await brief.onclick({ currentTarget: brief });
+        expect(brief.textContent).toBe(copyLabel);
+        expect(prompted).toEqual([changed]);
+        rejectClipboard = false;
+        await brief.onclick({ currentTarget: brief });
+        expect(brief.textContent).toBe(copiedLabel);
+        expect(copied).toEqual([changed, changed]);
+
         rejectClipboard = true;
         els["#reset"].onclick();
         await els["#brief"].onclick({ currentTarget: els["#brief"] });
