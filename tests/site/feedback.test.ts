@@ -160,6 +160,11 @@ describe("feedback sample", () => {
 
     const run = (initialSearch = "") => {
       const focused: number[] = [];
+      const topicHandlers: Record<string, (event: { detail: number }) => void> = {};
+      const topicButtons = () => [...(els["#results"].innerHTML.matchAll(/data-topic="([^"]+)" aria-pressed="([^"]+)"/g))]
+        .map(([, topic, pressed]) => ({ dataset: { topic }, pressed,
+          get onclick() { return topicHandlers[topic]; }, set onclick(handler) { topicHandlers[topic] = handler; },
+          focus: () => focused.push(topic === "a" ? 1 : 2) }));
       const evidenceLinks = () => {
         const count = (els["#results"].innerHTML.match(/class="evidence"/g) || []).length;
         return Array.from({ length: count }, (_, idx) => ({ focus: () => focused.push(idx) }));
@@ -178,7 +183,7 @@ describe("feedback sample", () => {
         "#filters": { innerHTML: "", onchange: null },
         "#results": {
           innerHTML: "",
-          querySelectorAll: (sel: string) => (sel === "a.evidence" ? evidenceLinks() : []),
+          querySelectorAll: (sel: string) => sel === "a.evidence" ? evidenceLinks() : sel === "[data-topic]" ? topicButtons() : [],
         },
         "#method": { onclick: null },
         "#sampling": { showModal() {} },
@@ -207,34 +212,61 @@ describe("feedback sample", () => {
       new Function("document", "window", "location", "history", "URLSearchParams", script)(
         document, window, location, history, URLSearchParams,
       );
-      return { els, replaced, focused, evidenceCount: () => evidenceLinks().length };
+      return { els, replaced, focused, evidenceCount: () => evidenceLinks().length, topicButtons };
     };
 
     const app = run();
     expect(app.els["#results"].innerHTML).toContain("<h2>Topic A</h2>");
+    expect(app.focused).toEqual([]);
     expect(app.evidenceCount()).toBe(6);
     expect(app.els["#results"].innerHTML).toContain("Load more (11)");
+
+    app.topicButtons()[1].onclick({ detail: 0 });
+    expect(app.focused).toEqual([2]);
+    expect(app.els["#results"].innerHTML).toContain('data-topic="b" aria-pressed="true"');
+    expect(app.evidenceCount()).toBe(6);
+    expect(app.els["#results"].innerHTML).toContain("Load more (11)");
+    expect(app.replaced.at(-1)).toBe("?state=open&topic=b");
+
+    app.topicButtons()[0].onclick({ detail: 0 });
+    expect(app.focused).toEqual([2, 1]);
+    expect(app.els["#results"].innerHTML).toContain('data-topic="a" aria-pressed="true"');
+    expect(app.evidenceCount()).toBe(6);
+
+    app.topicButtons()[1].onclick({ detail: 1 });
+    expect(app.focused).toEqual([2, 1]);
+    expect(app.els["#results"].innerHTML).toContain('data-topic="b" aria-pressed="true"');
+    expect(app.evidenceCount()).toBe(6);
+
+    app.els["#search"].value = "issue";
+    app.els["#search"].oninput();
+    expect(app.focused).toEqual([2, 1]);
+    expect(app.els["#results"].innerHTML).toContain('data-topic="a" aria-pressed="true"');
 
     app.els["#more"].onclick({ detail: 0 });
     expect(app.evidenceCount()).toBe(16);
     expect(app.els["#results"].innerHTML).toContain("Load more (1)");
-    expect(app.focused).toEqual([6]);
+    expect(app.focused).toEqual([2, 1, 6]);
 
     app.els["#order"].onchange({ target: { value: "comments" } });
     expect(app.els["#results"].innerHTML).toContain("<h2>Topic B</h2>");
     expect(app.evidenceCount()).toBe(6);
     expect(app.els["#results"].innerHTML).toContain("Load more (11)");
-    expect(app.replaced.at(-1)).toBe("?state=open&topic=b&order=comments");
+    expect(app.replaced.at(-1)).toBe("?state=open&q=issue&topic=b&order=comments");
 
     app.els["#more"].onclick({ detail: 0 });
     expect(app.evidenceCount()).toBe(16);
     expect(app.els["#results"].innerHTML).toContain("Load more (1)");
-    expect(app.focused).toEqual([6, 6]);
+    expect(app.focused).toEqual([2, 1, 6, 6]);
 
     const shared = run("?order=comments");
     expect(shared.els["#results"].innerHTML).toContain("<h2>Topic B</h2>");
     expect(shared.evidenceCount()).toBe(6);
     expect(shared.replaced.at(-1)).toBe("?state=open&topic=b&order=comments");
+
+    const sharedTopic = run("?topic=b");
+    expect(sharedTopic.els["#results"].innerHTML).toContain('data-topic="b" aria-pressed="true"');
+    expect(sharedTopic.evidenceCount()).toBe(6);
   });
 
   for (const lang of ["en", "zh"] as const) {

@@ -151,7 +151,10 @@
     if ($("#unknown")) $("#unknown").onclick=()=>pick("other");
     $("#order").onchange = e=>{order=e.target.value; pick(""); const orderEl = $("#order"); if (orderEl?.focus) orderEl.focus();};
     $("#mobile-topic").onchange = e=>pick(e.target.value);
-    for(const el of results.querySelectorAll("[data-topic]")) el.onclick=()=>pick(el.dataset.topic);
+    for(const el of results.querySelectorAll("[data-topic]")) el.onclick=event=>{
+      pick(el.dataset.topic);
+      if (event.detail === 0) [...results.querySelectorAll("[data-topic]")].find(button=>button.dataset.topic===el.dataset.topic)?.focus();
+    };
     for(const el of results.querySelectorAll("[data-repo]")) el.onclick=()=>{repo.value=repo.value===el.dataset.repo?"":el.dataset.repo; limit=6; render()};
     if ($("#more")) $("#more").onclick = event => {
       const firstNew = limit;
