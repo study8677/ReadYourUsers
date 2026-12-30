@@ -1,7 +1,34 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
+const teamoSetupBlock = [
+  "LLM_PROVIDER=openai",
+  "OPENAI_API_KEY=your_teamorouter_key",
+  "OPENAI_BASE_URL=https://api.teamorouter.com/v1",
+  "ANALYSIS_MODEL=gemini-4-hydrogen-free",
+  "AGGREGATION_MODEL=gemini-4-hydrogen-free",
+].join("\n");
+
+function hasTeamoSetupBlock(readme: string): boolean {
+  const normalized = readme.replace(/\r\n/g, "\n");
+  return `\n${normalized}\n`.includes(`\n${teamoSetupBlock}\n`);
+}
+
 describe("public docs and automation", () => {
+  for (const [label, newline] of [["LF", "\n"], ["CRLF", "\r\n"]]) {
+    it(`checks the complete setup block in ${label} documentation`, () => {
+      const lines = teamoSetupBlock.split("\n");
+      const fixture = ["Before", ...lines, "After"].join(newline);
+      expect(hasTeamoSetupBlock(fixture)).toBe(true);
+      expect(hasTeamoSetupBlock(lines.join(newline))).toBe(true);
+      expect(hasTeamoSetupBlock(["Before", ...lines.slice(1), "After"].join(newline))).toBe(false);
+      expect(hasTeamoSetupBlock(fixture.replace("LLM_PROVIDER=openai", "LLM_PROVIDER=anthropic"))).toBe(false);
+      expect(hasTeamoSetupBlock(fixture.replace("LLM_PROVIDER=openai", "MY_LLM_PROVIDER=openai"))).toBe(false);
+      expect(hasTeamoSetupBlock(fixture.replace("AGGREGATION_MODEL=gemini-4-hydrogen-free", "AGGREGATION_MODEL=gemini-4-hydrogen-free-alt"))).toBe(false);
+      expect(hasTeamoSetupBlock(["Before", lines[1], lines[0], ...lines.slice(2), "After"].join(newline))).toBe(false);
+    });
+  }
+
   it("keeps README copy, generator snapshots, and workflow defaults aligned", () => {
     const readme = readFileSync("README.md", "utf-8");
     const readmeZh = readFileSync("README.zh.md", "utf-8");
@@ -9,14 +36,6 @@ describe("public docs and automation", () => {
     const generator = readFileSync("src/pipeline/generator.ts", "utf-8");
     const constants = readFileSync("src/config/constants.ts", "utf-8");
     const readmeTemplates = readFileSync("src/pipeline/readme-templates.ts", "utf-8");
-
-    const teamoSetupBlock = [
-      "LLM_PROVIDER=openai",
-      "OPENAI_API_KEY=your_teamorouter_key",
-      "OPENAI_BASE_URL=https://api.teamorouter.com/v1",
-      "ANALYSIS_MODEL=gemini-4-hydrogen-free",
-      "AGGREGATION_MODEL=gemini-4-hydrogen-free",
-    ].join("\n");
 
     const observatoryOutputLines = [
       "reports/latest/<repo>.md",
@@ -33,7 +52,7 @@ describe("public docs and automation", () => {
     expect(readme).toContain("public multi-product observatory");
     expect(readme).toContain("[Compare](https://study8677.github.io/ReadYourUsers/en/compare/index.html)");
     expect(readme).toContain("[Product page](https://study8677.github.io/ReadYourUsers/en/products/");
-    expect(readme).toContain(teamoSetupBlock);
+    expect(hasTeamoSetupBlock(readme)).toBe(true);
     for (const line of observatoryOutputLines) {
       expect(readme).toContain(line);
     }
@@ -41,7 +60,7 @@ describe("public docs and automation", () => {
     expect(readmeZh).toContain("多产品观测站");
     expect(readmeZh).toContain("[对比页](https://study8677.github.io/ReadYourUsers/zh/compare/index.html)");
     expect(readmeZh).toContain("[产品页](https://study8677.github.io/ReadYourUsers/zh/products/");
-    expect(readmeZh).toContain(teamoSetupBlock);
+    expect(hasTeamoSetupBlock(readmeZh)).toBe(true);
     for (const line of observatoryOutputLines) {
       expect(readmeZh).toContain(line);
     }
