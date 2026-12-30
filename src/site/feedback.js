@@ -26,6 +26,7 @@
   $("#method").onclick = () => $("#sampling").showModal();
   const repoLabel = t("选择产品","Select product");
   const issueLabel = t("条反馈","issues");
+  const copyLabel = t("复制调研提纲","Copy brief");
   const missing = repo => Boolean(repo) && !names.has(repo);
   const productOptions = requested => (missing(requested)
     ? '<option value="'+esc(requested)+'" disabled>'+esc(requested)+' ('+t("不在当前样本","Unavailable in this sample")+')</option>' : '') + options();
@@ -143,7 +144,7 @@
       '<div class="coverage">'+(rows.length-unknown)+' '+t('条已归类','matched')+' · '+(unknown?'<button id="unknown">'+unknown+' '+t('条未归类','unclassified')+' ↗</button>':t('全部已归类','all matched'))+'</div>'+
       '<select id="mobile-topic" aria-label="'+t("选择主题","Select topic")+'">'+ranked.map(g=>'<option value="'+g.id+'" '+(g.id===selected?"selected":"")+'>'+g.title+' · '+g[order]+'</option>').join("")+'</select>'+
       '<div class="topics">'+ranked.map((g,j)=>'<button data-topic="'+g.id+'" aria-pressed="'+(selected===g.id)+'"><em>'+(g.id==="other"?"··":String(j+1).padStart(2,"0"))+'</em><span>'+g.title+'</span><b>'+g[order]+'</b></button>').join("")+'</div></section>'+
-      '<section class="detail"><div class="d-title"><h2>'+active.title+'</h2><button id="brief">'+t("复制调研提纲","Copy brief")+'</button></div><div class="numbers">'+details+'</div>'+
+      '<section class="detail"><div class="d-title"><h2>'+active.title+'</h2><button id="brief">'+copyLabel+'</button></div><div class="numbers">'+details+'</div>'+
       '<div class="question"><b>'+t("建议验证","Research question")+'</b>'+active.question+'</div>'+
       '<div class="facets">'+[...facets].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([key,n])=>'<button data-repo="'+esc(key)+'">'+esc(names.get(key))+' · '+n+'</button>').join("")+'</div>'+
       '<div class="source-head">'+t("原始反馈","Source issues")+'<small>'+t("按评论数排序","Most discussed first")+'</small></div>'+items+
@@ -182,7 +183,7 @@
       const brief=[active.title,from.slice(0,10)+" — "+to.slice(0,10)+" UTC · "+state.selectedOptions[0].textContent, active.people+" "+t("个提报账号","reporters")+" · "+active.reach+" "+t("个产品","products")+" · "+active.total+" "+issueLabel,
         active.question,...sorted.slice(0,5).map(i=>"- "+i.title+" "+url(i)),briefUrl.href].join("\n");
       try {await navigator.clipboard.writeText(brief); btn.textContent=t("已复制","Copied");}
-      catch {window.prompt(t("复制以下内容","Copy this brief"),brief)}
+      catch {btn.textContent=copyLabel; window.prompt(t("复制以下内容","Copy this brief"),brief)}
     };
   }
   function pick(id) {selected=id; limit=6; render()}
