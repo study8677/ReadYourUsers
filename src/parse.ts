@@ -11,3 +11,11 @@ export function parseWorkerCount(value: string): number {
 // Commander calls option parsers as parser(value, previousValue). Passing
 // parseInt directly makes the previous value (the default) act as the radix.
 export const parseDecimalInt = (value: string): number => Number.parseInt(value, 10);
+
+export function parseMaxAgeHours(value: string): number {
+  const hours = Number(value);
+  if (!value.trim() || !Number.isFinite(hours) || hours < 0) {
+    throw new InvalidArgumentError("Expected a non-negative finite number of hours.");
+  }
+  return hours;
+}
