@@ -148,7 +148,10 @@
       '<div class="facets">'+[...facets].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([key,n])=>'<button data-repo="'+esc(key)+'">'+esc(names.get(key))+' · '+n+'</button>').join("")+'</div>'+
       '<div class="source-head">'+t("原始反馈","Source issues")+'<small>'+t("按评论数排序","Most discussed first")+'</small></div>'+items+
       (sorted.length>limit?'<button id="more">'+t("加载更多","Load more")+' ('+(sorted.length-limit)+')</button>':"")+'</section></div>';
-    if ($("#unknown")) $("#unknown").onclick=()=>pick("other");
+    if ($("#unknown")) $("#unknown").onclick=event=>{
+      pick("other");
+      if (event.detail === 0) $("#unknown")?.focus();
+    };
     $("#order").onchange = e=>{order=e.target.value; pick(""); const orderEl = $("#order"); if (orderEl?.focus) orderEl.focus();};
     $("#mobile-topic").onchange = e=>pick(e.target.value);
     for(const el of results.querySelectorAll("[data-topic]")) el.onclick=event=>{
