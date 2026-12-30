@@ -580,4 +580,85 @@ describe("feedback sample", () => {
     expect(zh).toContain("<h2>登录与身份认证</h2>");
     expect(zh).not.toContain("Sign-in & authentication");
   });
+
+  it("restores focus to the mobile topic selector after changing topics without stealing focus elsewhere", () => {
+    const script = readFileSync("src/site/feedback.js", "utf8");
+    const focused: string[] = [];
+    const makeRows = (topic: string, count: number) =>
+      Array.from({ length: count }, (_, idx) => ({
+        repo: "org/a",
+        number: (topic === "a" ? 100 : 200) + idx,
+        title: `Issue ${topic.toUpperCase()} ${idx}`,
+        author: idx + 1,
+        comments: 1,
+        open: true,
+        topic,
+        date: "2026-12-10",
+      }));
+
+    const els: Record<string, any> = {
+      "#dataset": {
+        textContent: JSON.stringify({
+          lang: "en",
+          compare: false,
+          labels: [
+            { id: "a", title: "Topic A", question: "QA?" },
+            { id: "b", title: "Topic B", question: "QB?" },
+          ],
+        }),
+      },
+      "#filters": { innerHTML: "" },
+      "#results": { innerHTML: "", querySelectorAll: () => [] },
+      ".lang-switch": { search: "" },
+      "#search": { value: "", oninput: null },
+      "#repo": { value: "", onchange: null },
+      "#state": { value: "open", onchange: null, selectedOptions: [{ textContent: "Open" }] },
+      "#reset": { onclick: null },
+      "#method": { onclick: null },
+      "#sampling": { showModal() {} },
+      "#order": { onchange: null, focus: () => focused.push("order") },
+      "#mobile-topic": { onchange: null, focus: () => focused.push("mobile-topic") },
+      "#more": { onclick: null },
+      "#brief": { onclick: null },
+    };
+    const replaced: string[] = [];
+    const document = { querySelector: (sel: string) => els[sel] ?? null };
+    const window = {
+      feedbackData: {
+        products: [{ repo: "org/a", name: "A" }],
+        issues: [...makeRows("a", 8), ...makeRows("b", 8)],
+        from: "2026-12-06",
+        to: "2026-12-13",
+      },
+    };
+    const location = { search: "", protocol: "https:", href: "https://example.test/" };
+    const history = { replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) };
+    new Function("document", "window", "location", "history", "URLSearchParams", script)(
+      document, window, location, history, URLSearchParams,
+    );
+
+    // Initial render does not steal focus.
+    expect(focused).toEqual([]);
+
+    // Switching A -> B -> A restores focus to #mobile-topic, resets pagination, and updates URL.
+    els["#more"].onclick({ detail: 1 });
+    expect((els["#results"].innerHTML.match(/class="evidence"/g) || []).length).toBe(8);
+    els["#mobile-topic"].onchange({ target: { value: "b" } });
+    expect(focused).toEqual(["mobile-topic"]);
+    expect(els["#results"].innerHTML).toContain("<h2>Topic B</h2>");
+    expect((els["#results"].innerHTML.match(/class="evidence"/g) || []).length).toBe(6);
+    expect(replaced.at(-1)).toBe("?state=open&topic=b");
+    expect(els[".lang-switch"].search).toBe("state=open&topic=b");
+
+    els["#mobile-topic"].onchange({ target: { value: "a" } });
+    expect(focused).toEqual(["mobile-topic", "mobile-topic"]);
+    expect(els["#results"].innerHTML).toContain("<h2>Topic A</h2>");
+    expect(replaced.at(-1)).toBe("?state=open&topic=a");
+
+    // Unrelated filter changes must not steal focus to #mobile-topic.
+    els["#search"].value = "issue";
+    els["#search"].oninput();
+    els["#state"].onchange();
+    expect(focused).toEqual(["mobile-topic", "mobile-topic"]);
+  });
 });

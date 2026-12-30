@@ -154,7 +154,7 @@
       if (event.detail === 0) $("#unknown")?.focus();
     };
     $("#order").onchange = e=>{order=e.target.value; pick(""); const orderEl = $("#order"); if (orderEl?.focus) orderEl.focus();};
-    $("#mobile-topic").onchange = e=>pick(e.target.value);
+    $("#mobile-topic").onchange = e=>{pick(e.target.value); const mobileEl = $("#mobile-topic"); if (mobileEl?.focus) mobileEl.focus();};
     for(const el of results.querySelectorAll("[data-topic]")) el.onclick=event=>{
       pick(el.dataset.topic);
       if (event.detail === 0) [...results.querySelectorAll("[data-topic]")].find(button=>button.dataset.topic===el.dataset.topic)?.focus();
