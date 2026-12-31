@@ -2,6 +2,7 @@ import { InvalidArgumentError } from "commander";
 import { RepoName } from "./config/repos.js";
 import { isoDate } from "./utils/dates.js";
 
+// Commander passes the previous value as a second argument, which parseInt would use as the radix.
 export function parseDecimalInt(value: string): number {
   const n = Number(value);
   if (!/^\d+$/.test(value) || !Number.isSafeInteger(n) || n < 1) {
@@ -9,6 +10,8 @@ export function parseDecimalInt(value: string): number {
   }
   return n;
 }
+
+export const parseWorkerCount = parseDecimalInt;
 
 export function parseSimilarity(value: string): number {
   if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || Number(value) > 1) {
