@@ -1,9 +1,12 @@
-import { spawn } from "node:child_process";
+import { spawnSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import {
+  closeSync,
   existsSync,
   mkdtempSync,
   mkdirSync,
+  openSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -451,7 +454,7 @@ describe("failure-blocking safeguards", () => {
   });
 
   it("proves offline HTTP 401 response aborts CLI pipeline with non-zero exit, blocks deployment, and preserves last valid report", async () => {
-    const root = makeTempDir("ryu-e2e-401-");
+    const root = makeTempDir("ryu e2e 401 ");
     seedPublishedWorkspace(root, {
       generatedDate: "2026-08-24",
       generatedIso: "2026-04-06T10:19:37.199Z",
@@ -470,38 +473,46 @@ describe("failure-blocking safeguards", () => {
       };
     `);
     const cliEntry = resolve(previousCwd, "src", "cli.ts");
-    const loader = createRequire(import.meta.url).resolve("tsx");
-    const cli = `"${process.execPath}" --import "${loader}" --import ./offline.mjs "${cliEntry}"`;
+    const loader = pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href;
     const deploySentinel = resolve(root, "DEPLOYED_MARKER");
 
-    // Simulate the workflow shell pipeline: set -euo pipefail stops on non-zero exit and blocks deploy
-    const script = [
-      "set -euo pipefail", "exec >run.log 2>&1",
-      `${cli} analyze --config "${resolve(root, "config", "repos.json")}" --data-dir "${resolve(root, "data")}"`,
-      `${cli} aggregate --config "${resolve(root, "config", "repos.json")}" --data-dir "${resolve(root, "data")}"`,
-      `${cli} generate --config "${resolve(root, "config", "repos.json")}" --data-dir "${resolve(root, "data")}" --output-dir "${resolve(root, "reports")}" --max-age-hours 24`,
-      `${cli} verify --output-dir "${resolve(root, "reports")}" --max-age-hours 24 --require-archive`,
-      `touch "${deploySentinel}"`,
-    ].join("\n");
+    // Run the workflow's commands with the same stop-on-error behavior on every platform.
+    const steps = [
+      ["analyze"],
+      ["aggregate"],
+      ["generate", "--max-age-hours", "24"],
+      ["verify", "--max-age-hours", "24", "--require-archive"],
+    ];
+    let status: number | null = null;
+    const logFile = resolve(root, "run.log");
+    const fd = openSync(logFile, "w");
+    const attempted = [];
+    try {
+      for (const args of steps) {
+        attempted.push(args[0]);
+        const child = spawnSync(process.execPath, ["--import", loader, "--import", "./offline.mjs", cliEntry, ...args], {
+          cwd: root,
+          stdio: ["ignore", fd, fd],
+          env: {
+            ...process.env,
+            LLM_PROVIDER: "openai",
+            OPENAI_API_KEY: "sk-invalid-test",
+            OPENAI_BASE_URL: "https://mock.invalid/v1",
+            ANALYSIS_MODEL: "test-model",
+            AGGREGATION_MODEL: "test-model",
+          },
+        });
+        if (child.error) throw child.error;
+        status = child.status;
+        if (status !== 0) break;
+      }
+    } finally {
+      closeSync(fd);
+    }
+    if (status === 0) writeFileSync(deploySentinel, "deployed");
 
-    const status = await new Promise<number | null>((done, reject) => {
-      const child = spawn("bash", ["-c", script], {
-        cwd: root,
-        stdio: "ignore",
-        env: {
-          ...process.env,
-          LLM_PROVIDER: "openai",
-          OPENAI_API_KEY: "sk-invalid-test",
-          OPENAI_BASE_URL: "https://mock.invalid/v1",
-          ANALYSIS_MODEL: "test-model",
-          AGGREGATION_MODEL: "test-model",
-        },
-      });
-      child.on("error", reject);
-      child.on("close", done);
-    });
-
-    const log = readFileSync(resolve(root, "run.log"), "utf8");
+    const log = readFileSync(logFile, "utf8");
+    expect(attempted).toEqual(["analyze"]);
     expect(log).toContain("Mock request https://mock.invalid/v1/chat/completions");
     expect(status).toBe(1);
     expect(log).toMatch(/401|authentication failed/i);

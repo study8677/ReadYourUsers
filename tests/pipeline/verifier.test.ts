@@ -49,12 +49,14 @@ it("checks both reports, each archive pair and README markers, independently of 
   writeFileSync(path("reports/latest/org-app.zh.md"), "  ");
   writeFileSync(path("README.zh.md"), "<!-- READYOURUSERS:START --><!-- READYOURUSERS:END -->");
   const dir = path("reports/archive/2026-W01");
-  rmSync(dir + "/org-app.zh.md");
-  writeFileSync(dir + "/unrelated.zh.md", "wrong");
+  rmSync(path("reports/archive/2026-W01/org-app.zh.md"));
+  writeFileSync(path("reports/archive/2026-W01/unrelated.zh.md"), "wrong");
   const errors = verifyReports(options).errors.join(" ");
-  for (const file of ["org-app.md", "latest/org-app.zh.md", "2026-W01/org-app.zh.md", "README.zh.md"]) {
-    expect(errors).toContain(file);
+  for (const file of ["reports/latest/org-app.md", "reports/latest/org-app.zh.md",
+    "reports/archive/2026-W01/org-app.zh.md"]) {
+    expect(errors).toContain(path(file));
   }
+  expect(errors).toContain("README.zh.md");
   rmSync(dir, { recursive: true });
   writeFileSync(dir, "file");
   expect(verifyReports(options).errors.join(" ")).toContain("Cannot read archive");
@@ -103,7 +105,8 @@ it("verifies both site modes, checks feedback payloads and rejects missing pages
   writeFileSync(asset, "{");
   writeFileSync(script, "  ");
   const errors = verify().errors.join(" ");
-  for (const name of ["feedback.js", "feedback.json", "feedback-data.js", ".nojekyll", "zh/products", "en/tools"]) {
-    expect(errors).toContain(name);
+  for (const name of ["assets/feedback.js", "assets/feedback.json", "assets/feedback-data.js",
+    ".nojekyll", "zh/products/org-app.html", "en/tools/index.html"]) {
+    expect(errors).toContain(path("site/" + name));
   }
 });
