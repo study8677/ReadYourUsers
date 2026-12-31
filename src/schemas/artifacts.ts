@@ -1,6 +1,7 @@
 import { z } from "zod";
-import { RepoName } from "../config/repos.js";
+import { conflictingReportSlug, RepoName } from "../config/repos.js";
 import { isoDate, timestamp } from "../utils/dates.js";
+import { topics } from "../pipeline/feedback.js";
 import { IssueAnalysisSchema } from "./analysis.js";
 
 const count = z.number().int().safe().nonnegative();
@@ -90,7 +91,7 @@ const product = z.object({
 export const crossProductSummary = z.object({
   generatedAt: timestamp,
   products: product.array().refine(products =>
-    new Set(products.map(p => p.slug.toLowerCase())).size === products.length, "Duplicate product slug"),
+    !conflictingReportSlug(products.map(p => p.slug)), "Duplicate or conflicting product path"),
   hottestSignals: z.array(z.object({
     repo: RepoName, slug: text, productName: text, title: text, category: text,
     demandScore: score, risingScore: score, volume: count, reportPath: text,
@@ -99,11 +100,31 @@ export const crossProductSummary = z.object({
   sharedThemes: text.array(), uniqueThemes: z.record(text.array()),
 });
 
+const feedbackTopics = new Set(["other", ...topics.map(([id]) => id)]);
+
 export const feedbackSnapshot = z.object({
   from: isoDate, to: isoDate, sampled: count,
   products: z.array(z.object({ repo: RepoName, name: text })).nonempty("Empty feedback sample"),
   issues: z.array(z.object({
     repo: RepoName, number: count, title: z.string(), date: isoDate,
-    open: z.boolean(), comments: count, author: count.nullable(), topic: text,
+    open: z.boolean(), comments: count, author: count.nullable(),
+    topic: text.refine(id => feedbackTopics.has(id), "Unknown feedback topic"),
   })).nonempty("Empty feedback sample"),
-}).refine(data => Date.parse(data.from) <= Date.parse(data.to), "Invalid feedback window");
+}).superRefine((data, ctx) => {
+  const start = Date.parse(data.from);
+  const end = Date.parse(data.to);
+  const repos = new Set(data.products.map(p => p.repo));
+  if (start > end) ctx.addIssue({ code: "custom", message: "Invalid feedback window" });
+  if (repos.size !== data.products.length || repos.size > data.sampled) {
+    ctx.addIssue({ code: "custom", path: ["products"], message: "Duplicate or excess feedback products" });
+  }
+  const seen = new Set<string>();
+  data.issues.forEach((issue, index) => {
+    const key = `${issue.repo}#${issue.number}`;
+    const date = Date.parse(issue.date);
+    if (!repos.has(issue.repo) || seen.has(key) || date < start || date > end) {
+      ctx.addIssue({ code: "custom", path: ["issues", index], message: "Unlisted, duplicate or out-of-window issue" });
+    }
+    seen.add(key);
+  });
+});

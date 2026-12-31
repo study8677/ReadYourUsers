@@ -30,14 +30,14 @@ export interface VerifyResult {
   };
 }
 
-function isNonEmptyFile(filePath: string): boolean {
-  if (!existsSync(filePath)) return false;
+function readNonEmptyFile(filePath: string): string | null {
   try {
     const stat = statSync(filePath);
-    if (!stat.isFile() || stat.size === 0) return false;
-    return readFileSync(filePath, "utf-8").trim().length > 0;
+    if (!stat.isFile() || stat.size === 0) return null;
+    const content = readFileSync(filePath, "utf8");
+    return content.trim() ? content : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -50,9 +50,10 @@ function readFeedback(path: string, errors: string[]) {
   }
 }
 
-function extractGeneratedDate(markdown: string): string | null {
-  const match = markdown.match(/^\*\*(?:Generated|生成日期):\*\*\s*(\d{4}-\d{2}-\d{2})\b/m);
-  return match ? match[1] : null;
+function extractGeneratedDate(markdown: string, lang: "en" | "zh"): string | null {
+  const match = markdown.match(/^\*\*(Generated|生成日期):\*\*[ \t]*(\d{4}-\d{2}-\d{2})[ \t]*$/m);
+  if (match?.[1] !== (lang === "en" ? "Generated" : "生成日期")) return null;
+  return isoDate.safeParse(match[2]).success ? match[2] : null;
 }
 
 function extractSnapshotBlock(readmeContent: string): string | null {
@@ -104,6 +105,8 @@ export function verifyReports(options: VerifyOptions = {}): VerifyResult {
 
   const latestDir = resolve(outputDir, "latest");
   const summaryPath = resolve(latestDir, "cross-product.json");
+  const reportCopies = new Map<string, string>();
+  const languages = [["en", "", "English"], ["zh", ".zh", "Chinese"]] as const;
 
   let productsCount = 0;
   let latestReportsCount = 0;
@@ -143,15 +146,18 @@ export function verifyReports(options: VerifyOptions = {}): VerifyResult {
         if (hasValidMaxAge && !isTimestampFresh(product.generatedAt, maxAgeHours, now)) {
           errors.push(`Product ${product.slug} has stale aggregation data`);
         }
-        for (const [suffix, language] of [["", "English"], [".zh", "Chinese"]]) {
-          const path = resolve(latestDir, `${product.slug}${suffix}.md`);
-          if (!isNonEmptyFile(path)) {
+        for (const [lang, suffix, language] of languages) {
+          const file = `${product.slug}${suffix}.md`;
+          const path = resolve(latestDir, file);
+          const content = readNonEmptyFile(path);
+          if (!content) {
             errors.push(`Missing or empty ${language} report: ${path}`);
             continue;
           }
           if (!suffix) latestReportsCount++;
-          const date = extractGeneratedDate(readFileSync(path, "utf8"));
-          if (!date || !isoDate.safeParse(date).success) {
+          reportCopies.set(`reports/latest/${file}`, content);
+          const date = extractGeneratedDate(content, lang);
+          if (!date) {
             errors.push(`Missing or invalid generated date in ${path}`);
           } else if (hasValidMaxAge && !isGeneratedDateFresh(date, maxAgeHours, now)) {
             errors.push(`Stale ${language} report: ${path}`);
@@ -172,7 +178,8 @@ export function verifyReports(options: VerifyOptions = {}): VerifyResult {
   }
 
   // 2. Validate each product's archive pair before accepting the week.
-  if (!/^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/.test(expectedWeek)) {
+  const validWeek = /^\d{4}-W(?:0[1-9]|[1-4]\d|5[0-3])$/.test(expectedWeek);
+  if (!validWeek) {
     errors.push(`Invalid archive week: ${expectedWeek}`);
   } else {
     const dir = resolve(outputDir, "archive", expectedWeek);
@@ -180,12 +187,28 @@ export function verifyReports(options: VerifyOptions = {}): VerifyResult {
       if (options.requireArchive) errors.push(`Missing archive directory for week ${expectedWeek}: ${dir}`);
     } else {
       try {
-        const files = new Set(readdirSync(dir).filter(f => f.endsWith(".md") && isNonEmptyFile(resolve(dir, f))));
+        const files = new Map<string, string>();
+        for (const file of readdirSync(dir)) {
+          if (!file.endsWith(".md")) continue;
+          const content = readNonEmptyFile(resolve(dir, file));
+          if (content) files.set(file, content);
+        }
         archiveFilesCount = files.size;
         if (options.requireArchive) {
           for (const { slug } of summary?.products ?? []) {
-            for (const file of [slug + ".md", slug + ".zh.md"]) {
-              if (!files.has(file)) errors.push(`Missing or empty archive report: ${resolve(dir, file)}`);
+            for (const [lang, suffix] of languages) {
+              const file = `${slug}${suffix}.md`;
+              const content = files.get(file);
+              if (!content) {
+                errors.push(`Missing or empty archive report: ${resolve(dir, file)}`);
+                continue;
+              }
+              const week = content.match(/^\*\*(?:Week|周):\*\*[ \t]*(\d{4}-W\d{2})[ \t]*$/m)?.[1];
+              const date = extractGeneratedDate(content, lang);
+              if (week !== expectedWeek || !date || getWeekString(new Date(date)) !== expectedWeek) {
+                errors.push(`Invalid archive week or generated date in ${resolve(dir, file)}`);
+              }
+              reportCopies.set(`reports/archive/${expectedWeek}/${file}`, content);
             }
           }
         }
@@ -199,13 +222,11 @@ export function verifyReports(options: VerifyOptions = {}): VerifyResult {
   if (checkReadme) {
     for (const filename of ["README.md", "README.zh.md"]) {
       const readmePath = resolve(rootDir, filename);
-      if (!isNonEmptyFile(readmePath)) {
+      const content = readNonEmptyFile(readmePath);
+      if (!content) {
         errors.push(`Missing or empty ${filename} at ${readmePath}`);
-      } else {
-        const content = readFileSync(readmePath, "utf-8");
-        if (!extractSnapshotBlock(content)) {
-          errors.push(`${filename} is missing a non-empty READYOURUSERS snapshot block`);
-        }
+      } else if (!extractSnapshotBlock(content)) {
+        errors.push(`${filename} is missing a non-empty READYOURUSERS snapshot block`);
       }
     }
   }
@@ -213,7 +234,7 @@ export function verifyReports(options: VerifyOptions = {}): VerifyResult {
   // 4. Validate built static site if siteDir provided
   if (options.siteDir !== undefined) {
     const resolvedSiteDir = resolve(rootDir, options.siteDir);
-    const requiredSiteFiles = ["index.html", ".nojekyll", "assets/style.css"];
+    const requiredSiteFiles = ["index.html", ".nojekyll", "assets/style.css", ...reportCopies.keys()];
     for (const lang of ["en", "zh"]) {
       for (const page of ["", "compare/", "latest/", "archive/", "tools/"]) {
         requiredSiteFiles.push(`${lang}/${page}index.html`);
@@ -221,9 +242,11 @@ export function verifyReports(options: VerifyOptions = {}): VerifyResult {
       for (const { slug } of summary?.products ?? []) {
         requiredSiteFiles.push(
           `${lang}/latest/${slug}.html`, `${lang}/products/${slug}.html`,
-          `${lang}/print/${slug}.html`, `${lang}/print/product-${slug}.html`,
-          `reports/latest/${slug}${lang === "zh" ? ".zh" : ""}.md`
+          `${lang}/print/${slug}.html`, `${lang}/print/product-${slug}.html`
         );
+        if (options.requireArchive && validWeek) {
+          requiredSiteFiles.push(`${lang}/archive/${expectedWeek}/${slug}.html`);
+        }
       }
     }
     // Local previews without a feedback sample use the observatory homepage.
@@ -239,21 +262,24 @@ export function verifyReports(options: VerifyOptions = {}): VerifyResult {
         }
 
         const script = resolve(resolvedSiteDir, "assets/feedback-data.js");
-        try {
-          if (isNonEmptyFile(script) && readFileSync(script, "utf8") !== "window.feedbackData=" + scriptJSON(sample) + ";") {
-            errors.push(`Feedback script mismatch: ${script}`);
-          }
-        } catch (error) {
-          errors.push(String(error));
+        const content = readNonEmptyFile(script);
+        if (content && content !== "window.feedbackData=" + scriptJSON(sample) + ";") {
+          errors.push(`Feedback script mismatch: ${script}`);
         }
       }
     }
     for (const rel of requiredSiteFiles) {
       const fullPath = resolve(resolvedSiteDir, rel);
-      if (!existsSync(fullPath) || !statSync(fullPath).isFile()) {
+      if (!statSync(fullPath, { throwIfNoEntry: false })?.isFile()) {
         errors.push(`Missing built site artifact: ${fullPath}`);
-      } else if (rel !== ".nojekyll" && !isNonEmptyFile(fullPath)) {
+        continue;
+      }
+      if (rel === ".nojekyll") continue;
+      const content = readNonEmptyFile(fullPath);
+      if (!content) {
         errors.push(`Empty built site artifact: ${fullPath}`);
+      } else if (reportCopies.has(rel) && reportCopies.get(rel) !== content) {
+        errors.push(`Built report mismatch: ${fullPath}`);
       }
     }
   }

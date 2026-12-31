@@ -110,3 +110,24 @@ it("verifies both site modes, checks feedback payloads and rejects missing pages
     expect(errors).toContain(path("site/" + name));
   }
 });
+
+it("rejects swapped languages, stale site copies and incomplete published archives", async () => {
+  const { root, path, generate } = setup();
+  await generate();
+  buildSite(root);
+  const verify = () => verifyReports({ rootDir: root, siteDir: "site", requireArchive: true, now });
+  expect(verify().errors).toEqual([]);
+  const en = readFileSync(path("reports/latest/org-app.md"), "utf8");
+  const zh = path("reports/latest/org-app.zh.md");
+  const builtEn = path("site/reports/latest/org-app.md");
+  const archived = path("reports/archive/2026-W01/org-app.md");
+  const builtArchive = path("site/reports/archive/2026-W01/org-app.zh.md");
+  const html = path("site/en/archive/2026-W01/org-app.html");
+  writeFileSync(zh, en);
+  writeFileSync(builtEn, "previous build");
+  writeFileSync(archived, en.replace("2026-W01", "2025-W52"));
+  writeFileSync(builtArchive, "previous archive");
+  rmSync(html);
+  const errors = verify().errors.join("\n");
+  for (const file of [zh, builtEn, archived, builtArchive, html]) expect(errors).toContain(file);
+});

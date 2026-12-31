@@ -2,8 +2,10 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
 } from "node:fs";
 import { extname, resolve } from "node:path";
@@ -231,9 +233,11 @@ function collectArchiveEntries(configs: RepoConfig[], paths: SitePaths): Map<str
 
     for (const uiLang of UI_LANGS) {
       for (const file of files) {
-        const fileReportLang: ReportLang = file.name.endsWith(".zh.md") ? "zh" : "en";
+        // A configured repository name can itself end in ".zh".
+        const stem = file.name.slice(0, -".md".length);
+        const fileReportLang: ReportLang = stem.endsWith(".zh") && !configBySlug.has(stem) ? "zh" : "en";
         if (fileReportLang !== COPY_BY_UI_LANG[uiLang]) continue;
-        const slug = file.name.replace(/\.zh\.md$|\.md$/g, "");
+        const slug = fileReportLang === "zh" ? stem.slice(0, -".zh".length) : stem;
         const config = configBySlug.get(slug);
         weekEntries.push({
           repo: config?.repo ?? slug,
@@ -258,6 +262,28 @@ function collectArchiveEntries(configs: RepoConfig[], paths: SitePaths): Map<str
 
 export function buildSite(rootDir = process.cwd()): void {
   const paths = getSitePaths(rootDir);
+  const staging = mkdtempSync(resolve(rootDir, ".ryu-build-"));
+  const next = resolve(staging, "next");
+  const previous = resolve(staging, "previous");
+  let published = false;
+  try {
+    renderSite({ ...paths, siteDir: next });
+    if (existsSync(paths.siteDir)) renameSync(paths.siteDir, previous);
+    try {
+      renameSync(next, paths.siteDir);
+      published = true;
+    } catch (error) {
+      if (existsSync(previous)) renameSync(previous, paths.siteDir);
+      throw error;
+    }
+  } finally {
+    // Keep the backup if restoring the old site also failed.
+    if (published || !existsSync(previous)) rmSync(staging, { recursive: true, force: true });
+  }
+  console.log(`Site generated at ${paths.siteDir}`);
+}
+
+function renderSite(paths: SitePaths): void {
   const configs = loadRepoConfigs(resolve(paths.rootDir, "config", "repos.json"));
   const sample = readJSON(resolve(paths.reportsDir, "latest", "feedback.json"), feedbackSnapshot);
   const summary = readCrossProductSummary(paths);
@@ -268,8 +294,15 @@ export function buildSite(rootDir = process.cwd()): void {
   if (latestEntries.length === 0) {
     throw new Error("No latest reports found. Run the report generator first.");
   }
+  // Every report page links to its counterpart, even in preview mode.
+  const slugs = new Set(latestEntries.map(entry => entry.slug));
+  for (const lang of REPORT_LANGS) {
+    const available = new Set(latestEntries.filter(entry => entry.reportLang === lang).map(entry => entry.slug));
+    for (const slug of slugs) {
+      if (!available.has(slug)) throw new Error(`Missing ${lang} latest report for ${slug}`);
+    }
+  }
 
-  rmSync(paths.siteDir, { recursive: true, force: true });
   ensureDir(resolve(paths.siteDir, "assets"));
   const assets = resolve(paths.siteDir, "assets");
   const sources = fileURLToPath(new URL("../../src/site/", import.meta.url));
@@ -347,8 +380,6 @@ export function buildSite(rootDir = process.cwd()): void {
       );
     }
   }
-
-  console.log(`Site generated at ${paths.siteDir}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

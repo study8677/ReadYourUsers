@@ -1,7 +1,10 @@
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
+  renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { workspace } from "../workspace.js";
@@ -192,10 +195,57 @@ function createWorkspace(includeSummary: boolean): string {
 
 afterEach(() => {
   process.chdir(previousCwd);
+  vi.doUnmock("node:fs");
   vi.resetModules();
 });
 
 describe("site build", () => {
+  it("preserves the previous site when a required language cannot be built", async () => {
+    const root = createWorkspace(true);
+    const { buildSite } = await import("../../src/site/build.js");
+    buildSite(root);
+    const previous = resolve(root, "site/zh/index.html");
+    const before = readFileSync(previous, "utf8");
+    rmSync(resolve(root, "reports/latest/openai-codex.zh.md"));
+    expect(() => buildSite(root)).toThrow(/zh/);
+    expect(readFileSync(previous, "utf8")).toEqual(before);
+  });
+
+  it("rolls back a failed directory swap and cleans up staging", async () => {
+    const root = createWorkspace(true);
+    const site = resolve(root, "site");
+    mkdirSync(site);
+    writeFileSync(resolve(site, "index.html"), "previous site");
+    vi.doMock("node:fs", async importOriginal => ({
+      ...await importOriginal<typeof import("node:fs")>(),
+      renameSync: (from: string, to: string) => {
+        if (to === site && from.endsWith("next")) throw new Error("swap failed");
+        renameSync(from, to);
+      },
+    }));
+    const { buildSite } = await import("../../src/site/build.js");
+    expect(() => buildSite(root)).toThrow("swap failed");
+    expect(readFileSync(resolve(site, "index.html"), "utf8")).toBe("previous site");
+    expect(readdirSync(root).filter(name => name.startsWith(".ryu-build-"))).toEqual([]);
+  });
+
+  it("distinguishes a repository ending in .zh from the archive language suffix", async () => {
+    const root = createWorkspace(false);
+    writeJson(resolve(root, "config/repos.json"), {
+      repos: [...configs, { ...configs[0], repo: "org/tool.zh", display_name: "Tool" }],
+    });
+    const dir = resolve(root, "reports/archive/2026-W01");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(resolve(dir, "org-tool.zh.md"), "# English");
+    writeFileSync(resolve(dir, "org-tool.zh.zh.md"), "# 中文");
+    const { buildSite } = await import("../../src/site/build.js");
+    buildSite(root);
+    for (const [lang, label] of [["en", "English"], ["zh", "中文"]]) {
+      const page = resolve(root, `site/${lang}/archive/2026-W01/org-tool.zh.html`);
+      expect(readFileSync(page, "utf8")).toContain(`<h1>${label}</h1>`);
+    }
+  });
+
   it("renders compare and product routes from cross-product summary data", async () => {
     const root = createWorkspace(true);
 
