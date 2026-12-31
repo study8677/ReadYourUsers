@@ -24,6 +24,11 @@ const mockIssues: RawIssue[] = [
   },
 ];
 
+const validAnalysis = {
+  issue_type: "bug_report", normalized_need: "Fix launch", module_tags: ["cli"],
+  user_intent: "Start the CLI", severity_hint: "major", confidence: 1, should_include: true,
+};
+
 describe("analyzeIssues", () => {
   let dataDir: string;
 
@@ -148,6 +153,54 @@ describe("analyzeIssues", () => {
     expect(cache.issue_versions[2]).toBe("2026-04-03T00:00:00Z");
     expect((await analyzeIssues({ ...opts, reAnalyze: true })).errors).toBe(2);
     expect(readJSON(path)).toEqual(cache);
+  });
+
+  it("excludes future issues before limiting, and preserves unrelated cached rows on re-analysis", async () => {
+    const callStructured = vi.fn().mockResolvedValue(validAnalysis);
+    vi.doMock("../../src/llm/client.js", () => ({ callStructured }));
+    const { analyzeIssues } = await import("../../src/pipeline/analyzer.js");
+    const issues = resolve(dataDir, "raw/test-test/issues.json");
+    const cache = resolve(dataDir, "analyzed/test-test/analyses.json");
+    const opts = { repo: "test/test", dataDir };
+    writeJSON(issues, [
+      { ...mockIssues[0], number: 3, created_at: "9999-01-01T00:00:00Z" },
+      ...mockIssues, { ...mockIssues[0], number: 2 },
+    ]);
+    expect((await analyzeIssues(opts)).newAnalyses).toBe(2);
+    callStructured.mockResolvedValue({ ...validAnalysis, normalized_need: "New" });
+    await analyzeIssues({ ...opts, limit: 1, reAnalyze: true });
+    expect(readJSON(cache)).toMatchObject({ analyses: [
+      { issue_number: 1, normalized_need: "New" }, { issue_number: 2, normalized_need: "Fix launch" },
+    ] });
+    expect((await analyzeIssues(opts)).skipped).toBe(2);
+    expect(callStructured).toHaveBeenCalledTimes(3);
+  });
+
+  it("rejects duplicate raw issue numbers before calling the model", async () => {
+    const callStructured = vi.fn().mockResolvedValue(validAnalysis);
+    vi.doMock("../../src/llm/client.js", () => ({ callStructured }));
+    const { analyzeIssues } = await import("../../src/pipeline/analyzer.js");
+    writeJSON(resolve(dataDir, "raw/test-test/issues.json"), [...mockIssues, ...mockIssues]);
+    await expect(analyzeIssues({ repo: "test/test", dataDir })).rejects.toThrow(/issues.json.*duplicate/i);
+    expect(callStructured).not.toHaveBeenCalled();
+  });
+
+  it("refreshes scoring metadata even when an update shares the cached timestamp", async () => {
+    const callStructured = vi.fn().mockResolvedValue(validAnalysis);
+    vi.doMock("../../src/llm/client.js", () => ({ callStructured }));
+    const { analyzeIssues } = await import("../../src/pipeline/analyzer.js");
+    const opts = { repo: "test/test", dataDir };
+    await analyzeIssues(opts);
+    writeJSON(resolve(dataDir, "raw/test-test/issues.json"), [{ ...mockIssues[0], comments: 8 }]);
+    callStructured.mockRejectedValueOnce(new Error("timeout"));
+    expect((await analyzeIssues(opts)).errors).toBe(1);
+    const { aggregateIssues } = await import("../../src/pipeline/aggregator.js");
+    const repoConfig = { repo: opts.repo, display_name: "Test", category: "Tools", weight: 1, include_in_homepage: true };
+    const result = await aggregateIssues({ ...opts, repoConfig, since: "2026-04-01", minClusterSize: 1 });
+    expect(result.total_issues_analyzed).toBe(0);
+    expect((await analyzeIssues(opts)).newAnalyses).toBe(1);
+    expect(readJSON(resolve(dataDir, "analyzed/test-test/analyses.json")))
+      .toMatchObject({ analyses: [{ comments_count: 8 }] });
   });
 
   it("does not count out-of-window analyses or skip an orphaned version", async () => {

@@ -137,6 +137,39 @@ describe("fetchIssues", () => {
     expect(readJSON<RawIssue[]>(result.cachedPath)?.map(i => i.number)).toEqual([2]);
   });
 
+  it("replays the entire second of an automatic watermark, including legacy fractional timestamps", async () => {
+    const dir = resolve(dataDir, "raw/test-test");
+    writeJSON(resolve(dir, "issues.json"), mockIssues);
+    writeJSON(resolve(dir, "meta.json"), { last_fetched: "2026-04-02T10:00:00.750Z", etag: null });
+    const updated = { ...mockIssues[0], updated_at: "2026-04-02T10:00:00Z", state: "closed" };
+    const list = vi.fn(async ({ since }) => ({
+      data: Date.parse(updated.updated_at) > Date.parse(since) ? [updated] : [], headers: {},
+    }));
+    mockOctokit(list);
+    const { fetchIssues } = await import("../../src/pipeline/fetcher.js");
+    const result = await fetchIssues({ repo: "test/test", dataDir });
+    expect(result.updatedIssues).toBe(1);
+    expect(readJSON(result.cachedPath)).toEqual([updated]);
+  });
+
+  it.each([null, "2026-03-01"])("keeps the unfinished window %s across a narrower fetch", async incomplete_since => {
+    const dir = resolve(dataDir, "raw/test-test");
+    writeJSON(resolve(dir, "issues.json"), mockIssues);
+    writeJSON(resolve(dir, "meta.json"), {
+      last_fetched: "2026-04-02T01:00:00Z", incomplete_since, etag: null,
+    });
+    const list = vi.fn().mockResolvedValue({ data: [], headers: {} });
+    mockOctokit(list);
+    const { fetchIssues } = await import("../../src/pipeline/fetcher.js");
+    const options = { repo: "test/test", dataDir };
+    await fetchIssues({ ...options, since: "2026-04-01" });
+    await fetchIssues(options);
+    expect(list.mock.calls.map(([q]) => q.since)).toEqual([
+      "2026-03-31T23:59:59.000Z", incomplete_since ? "2026-02-28T23:59:59.000Z" : undefined,
+    ]);
+    expect(readJSON(resolve(dir, "meta.json"))).not.toHaveProperty("incomplete_since");
+  });
+
   it("rechecks later pages when the first-page ETag stays the same", async () => {
     const first = Array.from({ length: 100 }, (_, i) => ({ ...mockIssues[0], number: i + 2 }));
     const last = { ...mockIssues[0] };

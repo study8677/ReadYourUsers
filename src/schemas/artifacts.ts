@@ -9,9 +9,9 @@ const state = z.enum(["open", "closed"]);
 const text = z.string().min(1);
 const issueUrl = z.string().url().regex(/^https?:\/\/[^\s<>"()|\\]+$/i);
 
-export const issueVersions = z.array(z.object({
-  number: count, created_at: text, updated_at: text,
-}));
+function uniqueIssueNumbers(rows: { number: number }[]): boolean {
+  return new Set(rows.map(issue => issue.number)).size === rows.length;
+}
 
 export const rawIssue = z.object({
   id: count, number: count, title: z.string(), body: z.string().nullable(), state,
@@ -23,6 +23,15 @@ export const rawIssue = z.object({
   comments: count, created_at: timestamp, updated_at: timestamp, closed_at: timestamp.nullable(),
   user: z.object({ login: z.string(), id: count }), html_url: issueUrl,
 });
+
+export const rawIssues = rawIssue.array().refine(uniqueIssueNumbers, "Duplicate issue number");
+
+// Aggregation also accepts older, version-only snapshots.
+export const issueVersions = z.array(z.object({
+  number: count, created_at: text, updated_at: text,
+  state: state.optional(), comments: count.optional(), html_url: issueUrl.optional(),
+  reactions: z.object({ total_count: count }).optional(),
+})).refine(uniqueIssueNumbers, "Duplicate issue number");
 
 export const cacheMeta = (repo: string) => z.object({
   repo: z.literal(repo).optional(), last_fetched: timestamp, etag: z.string().nullable(),
@@ -36,7 +45,8 @@ export const analysisCache = (repo: string) => z.object({
   analyses: z.array(IssueAnalysisSchema.extend({
     repo: z.literal(repo), issue_number: count, issue_url: issueUrl,
     reactions_total: count, comments_count: count, created_at: text, state,
-  })),
+  })).refine(rows => new Set(rows.map(a => a.issue_number)).size === rows.length,
+    "Duplicate analysis for issue number"),
 });
 
 const cluster = z.object({

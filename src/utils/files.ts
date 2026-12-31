@@ -3,6 +3,8 @@ import { closeSync, fchmodSync, lstatSync, mkdirSync, openSync, readFileSync, re
 import { dirname, join } from "node:path";
 import type { ZodType } from "zod";
 
+export class InvalidJSONError extends Error {}
+
 /** Only absent files are cache misses. Include the path and field in failures. */
 export function readJSON<T>(path: string, schema?: ZodType<T>): T | null {
   let raw: string;
@@ -24,7 +26,7 @@ export function readJSON<T>(path: string, schema?: ZodType<T>): T | null {
     }
     return value;
   } catch (error) {
-    throw new Error(`Invalid JSON in ${path}: ${error}`, { cause: error });
+    throw new InvalidJSONError(`Invalid JSON in ${path}: ${error}`, { cause: error });
   }
 }
 

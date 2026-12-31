@@ -1,4 +1,5 @@
 import { analysisCache, issueVersions } from "../schemas/artifacts.js";
+import { matchesIssue } from "./issue-version.js";
 import { cutoffTime, isoDate } from "../utils/dates.js";
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
@@ -190,10 +191,13 @@ export async function aggregateIssues(
   // Match the analyzed window and ignore outdated versions after partial failures.
   const raw = readJSON(resolve(dataDir, "raw", slug, "issues.json"), issueVersions);
   const versions = raw && new Map(raw.filter(issue => inWindow(issue.created_at))
-    .slice(0, options.limit).map(issue => [issue.number, issue.updated_at]));
-  const current = cache.analyses.filter(a => inWindow(a.created_at) &&
-    (!versions || (versions.has(a.issue_number) &&
-      versions.get(a.issue_number) === cache.issue_versions[a.issue_number])));
+    .slice(0, options.limit).map(issue => [issue.number, issue]));
+  const current = cache.analyses.filter(a => {
+    if (!inWindow(a.created_at)) return false;
+    if (!versions) return true;
+    const issue = versions.get(a.issue_number);
+    return issue && matchesIssue(a, cache.issue_versions[a.issue_number], issue);
+  });
   const analyses = current.filter(a => a.should_include);
   logger.info(`Aggregating ${analyses.length} issues for ${repo}`, {
     total: current.length,

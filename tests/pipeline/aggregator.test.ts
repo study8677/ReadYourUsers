@@ -144,9 +144,20 @@ describe("aggregateIssues", () => {
     // Hot cluster should have significantly higher demand score than cold cluster
     const hotCluster = result.clusters.find((c) => c.demand_score > 1);
     const coldCluster = result.clusters.find((c) => c.demand_score <= 1);
-    if (hotCluster && coldCluster) {
-      expect(hotCluster.demand_score).toBeGreaterThan(coldCluster.demand_score * 2);
-    }
+    expect(result.clusters).toHaveLength(2);
+    expect(hotCluster?.issue_numbers).toEqual(cache.analyses.slice(0, 2).map(a => a.issue_number));
+    expect(coldCluster?.issue_numbers).toEqual(cache.analyses.slice(2).map(a => a.issue_number));
+    expect(hotCluster!.demand_score).toBeGreaterThan(coldCluster!.demand_score * 2);
+  });
+
+  it("rejects duplicate analyses instead of counting one issue as a corroborated need", async () => {
+    const { aggregateIssues } = await import("../../src/pipeline/aggregator.js");
+    const issue = makeAnalysis();
+    writeJSON(resolve(dataDir, "analyzed/test-test/analyses.json"), {
+      repo: repoConfig.repo, analyses: [issue, issue], issue_versions: {},
+    });
+    await expect(aggregateIssues({ repo: repoConfig.repo, repoConfig, dataDir }))
+      .rejects.toThrow(/analyses.json.*duplicate/i);
   });
 
   it("writes output to aggregated directory", async () => {

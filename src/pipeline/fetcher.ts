@@ -1,4 +1,4 @@
-import { cacheMeta, rawIssue } from "../schemas/artifacts.js";
+import { cacheMeta, rawIssue, rawIssues } from "../schemas/artifacts.js";
 import { cutoffTime } from "../utils/dates.js";
 import { Octokit } from "@octokit/rest";
 import { throttling } from "@octokit/plugin-throttling";
@@ -83,7 +83,7 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
   let existingIssues: RawIssue[] = [];
   let meta;
   if (!force) {
-    const cached = readJSON(issuesPath, rawIssue.array());
+    const cached = readJSON(issuesPath, rawIssues);
     existingIssues = cached ?? [];
     if (cached) meta = readJSON(metaPath, cacheMeta(repo));
     if (meta?.total_issues !== undefined && meta.total_issues !== existingIssues.length) {
@@ -93,7 +93,12 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
   }
 
   const existingMap = new Map(existingIssues.map((i) => [i.number, i]));
-  const resumeSince = meta?.incomplete_since === undefined ? meta?.last_fetched : meta.incomplete_since;
+  // GitHub timestamps have whole-second precision. Replay the second in
+  // which the previous request started, but keep explicit cutoffs exact.
+  let resumeSince = meta?.incomplete_since;
+  if (meta && resumeSince === undefined) {
+    resumeSince = new Date(Math.floor(Date.parse(meta.last_fetched) / 1000) * 1000).toISOString();
+  }
   const sinceDate = since ?? resumeSince ?? undefined;
 
   logger.info(`Fetching issues from ${repo}`, {
@@ -112,14 +117,17 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
   const window = sinceDate ?? null;
   let currentEtag: string | null = null;
   let completeWindow: string | null | undefined;
-  let incompleteSince: string | null | undefined;
+  // A narrower explicit query cannot close a gap left by an earlier request.
+  const hasGap = since !== undefined && (resumeSince === null ||
+    (resumeSince !== undefined && Date.parse(resumeSince) < cutoff));
+  let incompleteSince = hasGap ? resumeSince : undefined;
   let page = 1;
   let newCount = 0;
   let updatedCount = 0;
 
   while (true) {
     if (maxPages && page > maxPages) {
-      incompleteSince = window;
+      if (!hasGap) incompleteSince = window;
       break;
     }
 
