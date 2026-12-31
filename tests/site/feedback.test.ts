@@ -661,4 +661,77 @@ describe("feedback sample", () => {
     els["#state"].onchange();
     expect(focused).toEqual(["mobile-topic", "mobile-topic"]);
   });
+
+  it("uses singular English labels for count 1 and plural for 0 and 2+", async () => {
+    const script = readFileSync("src/site/feedback.js", "utf8");
+    const setup = (lang: "en" | "zh", compare: boolean, issues: any[], products: any[]) => {
+      const copied: string[] = [];
+      const els: Record<string, any> = {
+        "#dataset": { textContent: JSON.stringify({ lang, compare, labels: [{ id: "access", title: "Access", question: "Q?" }] }) },
+        "#filters": { innerHTML: "", onchange: null },
+        "#results": { innerHTML: "", querySelectorAll: () => [] },
+        ".lang-switch": { search: "" },
+        "#repo": { value: "" },
+        "#state": { value: "open", selectedOptions: [{ textContent: "Open" }] },
+        "#search": { value: "" },
+      };
+      for (const id of ["#method", "#sampling", "#reset", "#order", "#mobile-topic", "#brief", "#a", "#b"]) {
+        els[id] = { value: "" };
+      }
+      const document = { querySelector: (sel: string) => els[sel] ?? null };
+      const navigator = { clipboard: { async writeText(text: string) { copied.push(text); } } };
+      const window = { feedbackData: { products, issues, from: "2026-12-06", to: "2026-12-13" } };
+      const location = { search: "", protocol: "https:", href: "https://example.test/" };
+      new Function("document", "window", "location", "history", "URLSearchParams", "navigator", "URL", script)(
+        document, window, location, { replaceState() {} }, URLSearchParams, navigator, URL,
+      );
+      return { els, copied };
+    };
+
+    // 1 reporter, 1 product, 1 issue, 0 comments vs 1 comment vs 2 comments
+    const oneItem = setup("en", false, [
+      { repo: "org/a", number: 1, title: "Zero comments", author: 1, comments: 0, open: true, topic: "access", date: "2026-12-10" },
+    ], [{ repo: "org/a", name: "A" }]);
+    expect(oneItem.els["#results"].innerHTML).toContain("<span><b>1</b> reporter</span><span><b>1</b> product</span><span><b>1</b> issue</span>");
+    expect(oneItem.els["#results"].innerHTML).toContain("0 comments");
+    await oneItem.els["#brief"].onclick({ currentTarget: oneItem.els["#brief"] });
+    expect(oneItem.copied[0]).toContain("1 reporter · 1 product · 1 issue");
+
+    const oneComment = setup("en", false, [
+      { repo: "org/a", number: 1, title: "One comment", author: 1, comments: 1, open: true, topic: "access", date: "2026-12-10" },
+      { repo: "org/b", number: 2, title: "Two comments", author: 2, comments: 2, open: true, topic: "access", date: "2026-12-11" },
+    ], [{ repo: "org/a", name: "A" }, { repo: "org/b", name: "B" }]);
+    expect(oneComment.els["#results"].innerHTML).toContain("<span><b>2</b> reporters</span><span><b>2</b> products</span><span><b>2</b> issues</span>");
+    expect(oneComment.els["#results"].innerHTML).toContain("1 comment ·");
+    expect(oneComment.els["#results"].innerHTML).toContain("2 comments ·");
+    await oneComment.els["#brief"].onclick({ currentTarget: oneComment.els["#brief"] });
+    expect(oneComment.copied[0]).toContain("2 reporters · 2 products · 2 issues");
+
+    // 0 reporters (no author), 2 issues
+    const zeroAuthors = setup("en", false, [
+      { repo: "org/a", number: 1, title: "Anon 1", author: null, comments: 0, open: true, topic: "access", date: "2026-12-10" },
+      { repo: "org/a", number: 2, title: "Anon 2", author: null, comments: 0, open: true, topic: "access", date: "2026-12-10" },
+    ], [{ repo: "org/a", name: "A" }]);
+    expect(zeroAuthors.els["#results"].innerHTML).toContain("<span><b>0</b> reporters</span>");
+
+    // Comparison summary: 0 open issues, 1 open issue, and 2 open issues
+    const cmp = setup("en", true, [
+      { repo: "org/a", number: 1, title: "A1", author: 1, comments: 0, open: true, topic: "access", date: "2026-12-10" },
+      { repo: "org/b", number: 2, title: "B1", author: 2, comments: 0, open: true, topic: "access", date: "2026-12-10" },
+      { repo: "org/b", number: 3, title: "B2", author: 3, comments: 0, open: true, topic: "access", date: "2026-12-10" },
+    ], [{ repo: "org/a", name: "A" }, { repo: "org/b", name: "B" }]);
+    expect(cmp.els["#results"].innerHTML).toContain("<small>1 open issue</small>");
+    expect(cmp.els["#results"].innerHTML).toContain("<small>2 open issues</small>");
+    const cmpZero = setup("en", true, [
+      { repo: "org/a", number: 1, title: "A1", author: 1, comments: 0, open: true, topic: "access", date: "2026-12-10" },
+    ], [{ repo: "org/a", name: "A" }, { repo: "org/z", name: "Z" }]);
+    expect(cmpZero.els["#results"].innerHTML).toContain("<small>0 open issues</small>");
+
+    // Chinese labels remain unchanged
+    const zh = setup("zh", false, [
+      { repo: "org/a", number: 1, title: "One", author: 1, comments: 1, open: true, topic: "access", date: "2026-12-10" },
+    ], [{ repo: "org/a", name: "A" }]);
+    expect(zh.els["#results"].innerHTML).toContain("<b>1</b> 个提报账号");
+    expect(zh.els["#results"].innerHTML).toContain("1 条评论");
+  });
 });

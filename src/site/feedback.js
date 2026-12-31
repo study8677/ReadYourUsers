@@ -25,7 +25,7 @@
   }
   $("#method").onclick = () => $("#sampling").showModal();
   const repoLabel = t("选择产品","Select product");
-  const issueLabel = t("条反馈","issues");
+  const countLabel = (n, zh, one, many) => t(zh, n === 1 ? one : many);
   const copyLabel = t("复制调研提纲","Copy brief");
   const missing = repo => Boolean(repo) && !names.has(repo);
   const productOptions = requested => (missing(requested)
@@ -70,7 +70,7 @@
           b.groups.flat().length-a.groups.flat().length);
       results.innerHTML = '<section class="matrix"><h2>'+t("两边都在提什么？","Where do reports overlap?")+'</h2><p>'+
         t("先看两边都有的主题。横条表示该主题占各自未关闭样本的比例，点击数字查看原帖。","Shared themes come first. Bars show each topic’s share of that product’s open sample. Click a count to inspect the issues.")+
-        '</p><div class="pair pair-head"><span>'+t("主题","Topic")+'</span>'+columns.map(c=>'<strong>'+esc(names.get(c.repo))+'<small>'+c.rows.length+' '+t("条未关闭","open issues")+'</small></strong>').join("")+'</div>'+
+        '</p><div class="pair pair-head"><span>'+t("主题","Topic")+'</span>'+columns.map(c=>'<strong>'+esc(names.get(c.repo))+'<small>'+c.rows.length+' '+countLabel(c.rows.length,"条未关闭","open issue","open issues")+'</small></strong>').join("")+'</div>'+
         compared.map(({topic,groups})=>'<div class="pair"><b>'+topic.title+'</b>'+groups.map((g,j)=>{
           if (!g.length) return '<span>—</span>';
           const pct = Math.round(g.length/columns[j].rows.length*100);
@@ -142,9 +142,9 @@
     const sorted = [...active.group].sort((a,b)=>b.comments-a.comments || b.date.localeCompare(a.date));
     const facets = new Map();
     for (const i of sorted) facets.set(i.repo,(facets.get(i.repo)||0)+1);
-    const items = sorted.slice(0,limit).map(i=>'<a class="evidence" target="_blank" rel="noopener noreferrer" href="'+esc(url(i))+'"><span><small><b>'+esc(names.get(i.repo))+'</b> #'+i.number+' · '+i.date.slice(5,10)+' · '+i.comments+' '+t("条评论","comments")+' · '+(i.open?t("未关闭","Open"):t("已关闭","Closed"))+'</small>'+esc(i.title)+'</span><strong>↗</strong></a>').join("");
+    const items = sorted.slice(0,limit).map(i=>'<a class="evidence" target="_blank" rel="noopener noreferrer" href="'+esc(url(i))+'"><span><small><b>'+esc(names.get(i.repo))+'</b> #'+i.number+' · '+i.date.slice(5,10)+' · '+i.comments+' '+countLabel(i.comments,"条评论","comment","comments")+' · '+(i.open?t("未关闭","Open"):t("已关闭","Closed"))+'</small>'+esc(i.title)+'</span><strong>↗</strong></a>').join("");
     const metric = (n,label) => '<span><b>'+n+'</b> '+label+'</span>';
-    const details = metric(active.people,t("个提报账号","reporters"))+metric(active.reach,t("个产品","products"))+metric(active.total,issueLabel);
+    const details = metric(active.people,countLabel(active.people,"个提报账号","reporter","reporters"))+metric(active.reach,countLabel(active.reach,"个产品","product","products"))+metric(active.total,countLabel(active.total,"条反馈","issue","issues"));
     results.innerHTML = '<div class="workspace"><section class="topic-list"><div class="list-head"><h2>'+t("反馈主题","Topics")+'</h2><select id="order" aria-label="'+t("排序","Rank by")+'">'+Object.entries(sortNames).map(([key,name])=>'<option value="'+key+'" '+(key===order?"selected":"")+'>'+name+' ↓</option>').join("")+'</select></div>'+
       '<div class="coverage">'+(rows.length-unknown)+' '+t('条已归类','matched')+' · '+(unknown?'<button id="unknown">'+unknown+' '+t('条未归类','unclassified')+' ↗</button>':t('全部已归类','all matched'))+'</div>'+
       '<select id="mobile-topic" aria-label="'+t("选择主题","Select topic")+'">'+ranked.map(g=>'<option value="'+g.id+'" '+(g.id===selected?"selected":"")+'>'+g.title+' · '+g[order]+'</option>').join("")+'</select>'+
@@ -185,7 +185,7 @@
       // Offline pages cannot rewrite their location; use the filters for these results.
       const briefUrl = new URL(location.href);
       briefUrl.search = filterQuery;
-      const brief=[active.title,from.slice(0,10)+" — "+to.slice(0,10)+" UTC · "+state.selectedOptions[0].textContent, active.people+" "+t("个提报账号","reporters")+" · "+active.reach+" "+t("个产品","products")+" · "+active.total+" "+issueLabel,
+      const brief=[active.title,from.slice(0,10)+" — "+to.slice(0,10)+" UTC · "+state.selectedOptions[0].textContent, active.people+" "+countLabel(active.people,"个提报账号","reporter","reporters")+" · "+active.reach+" "+countLabel(active.reach,"个产品","product","products")+" · "+active.total+" "+countLabel(active.total,"条反馈","issue","issues"),
         active.question,...sorted.slice(0,5).map(i=>"- "+i.title+" "+url(i)),briefUrl.href].join("\n");
       try {await navigator.clipboard.writeText(brief); btn.textContent=t("已复制","Copied");}
       catch {btn.textContent=copyLabel; window.prompt(t("复制以下内容","Copy this brief"),brief)}
