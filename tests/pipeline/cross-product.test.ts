@@ -367,6 +367,33 @@ describe("buildCrossProductSummaryWithLlm", () => {
     });
   });
 
+  it("blocks publication before writing reports when the theme provider rejects access", async () => {
+    vi.resetModules();
+    const denied = Object.assign(new Error("denied"), { status: 403 });
+    const callStructured = vi.fn().mockRejectedValue(denied);
+    vi.doMock("../../src/llm/client.js", () => ({ callStructured }));
+    const { generateCommand } = await import("../../src/commands/generate.js");
+    const root = workspace();
+    const config = resolve(root, "repos.json");
+    const outputDir = resolve(root, "reports");
+    writeJSON(config, { repos: configs });
+    writeJSON(resolve(root, "aggregated/openai-codex/clusters.json"), codexAggregation);
+    writeJSON(resolve(root, "aggregated/anthropics-claude-code/clusters.json"), baseAggregation);
+    const cwd = process.cwd();
+    const initialExit = process.exitCode;
+    try {
+      process.chdir(root);
+      await generateCommand(undefined, { config, dataDir: root, outputDir, llmThemes: true });
+      expect(process.exitCode).toBe(1);
+      expect(callStructured).toHaveBeenCalledOnce();
+      expect(existsSync(outputDir)).toBe(false);
+      expect(existsSync(resolve(root, "README.md"))).toBe(false);
+    } finally {
+      process.chdir(cwd);
+      process.exitCode = initialExit;
+    }
+  });
+
   it("uses timestamp order and treats object keys as literal categories", () => {
     const a = makeProduct("x/a", "A", ["constructor", "__proto__", "toString"]);
     const b = makeProduct("x/b", "B", ["constructor", "__proto__"]);

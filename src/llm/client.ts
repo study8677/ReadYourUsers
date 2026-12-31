@@ -32,7 +32,7 @@ function getAnthropicClient(): Anthropic {
 }
 
 // --- OpenAI-compatible ---
-let openaiClient: OpenAI | null = null;
+let openaiClient: { baseURL?: string; client: OpenAI } | null = null;
 
 const TEAMOROUTER_EXAMPLE_URL = `https://${TEAMOROUTER_API_HOST}/v1`;
 
@@ -115,19 +115,19 @@ function isRetryableOpenAIError(error: unknown): boolean {
   return status === 404 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
 }
 
-function getOpenAIClient(): OpenAI {
-  if (!openaiClient) {
+function getOpenAIClient(baseURL: string | undefined, router: ReturnType<typeof identifyRouter>): OpenAI {
+  if (!openaiClient || openaiClient.baseURL !== baseURL) {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {
       throw new Error("OPENAI_API_KEY not set.");
     }
-    openaiClient = createOpenAIClient({
-      apiKey,
-      baseURL: resolveOpenAIBaseUrl(process.env.OPENAI_BASE_URL),
-      defaultHeaders: getOpenAIHeaders(),
+    const client = createOpenAIClient({
+      apiKey, baseURL,
+      defaultHeaders: router === "openrouter" ? getOpenAIHeaders() : undefined,
     });
+    openaiClient = { baseURL, client };
   }
-  return openaiClient;
+  return openaiClient.client;
 }
 
 /** Create a new Anthropic client instance. */
@@ -158,6 +158,16 @@ export interface StructuredCallOptions<T> {
   schemaName: string;
   maxTokens?: number;
   useCache?: boolean;
+}
+
+function validateOutput<T>(schema: ZodType<T>, name: string, input: unknown): T {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    // Validation messages (especially enum errors) can include the model's text.
+    const issue = result.error.issues[0];
+    throw new Error(`Invalid LLM response for ${name} at ${issue.path.join(".") || "root"} (${issue.code})`);
+  }
+  return result.data;
 }
 
 /**
@@ -217,7 +227,7 @@ async function callAnthropicStructured<T>(
     throw new Error("No tool_use block in response");
   }
 
-  return schema.parse(toolBlock.input);
+  return validateOutput(schema, schemaName, toolBlock.input);
 }
 
 // =====================================================
@@ -227,10 +237,10 @@ async function callOpenAIStructured<T>(
   options: StructuredCallOptions<T>
 ): Promise<T> {
   const { model, systemPrompt, userPrompt, schema, schemaName, maxTokens = 1024 } = options;
-  const client = getOpenAIClient();
   const baseUrl = resolveOpenAIBaseUrl(process.env.OPENAI_BASE_URL);
   const url = baseUrl ? new URL(baseUrl) : undefined;
   const router = url && identifyRouter(url);
+  const client = getOpenAIClient(baseUrl, router);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const jsonSchema = zodToJsonSchema(schema as ZodType<any>, { target: "openApi3" });
@@ -310,6 +320,6 @@ async function callOpenAIStructured<T>(
     parsed = (parsed as Record<string, unknown>)[schemaName];
   }
 
-  return schema.parse(parsed);
+  return validateOutput(schema, schemaName, parsed);
 }
 

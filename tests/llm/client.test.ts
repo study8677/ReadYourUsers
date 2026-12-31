@@ -73,6 +73,9 @@ describe("getOpenAIClient", () => {
     };
     await call('```JSON\n{"TestSchema":{"value":42}}\n```');
     await expect(call(" ")).rejects.toThrow("Empty response");
+    await expect(call('{"value":"private text"}')).rejects.toThrow(
+      /^Invalid LLM response for TestSchema at value \(invalid_type\)$/
+    );
     for (const content of ["sensitive", "```json\nsensitive\n```"]) {
       await expect(call(content)).rejects.toThrow(/^Failed to parse LLM response as JSON for TestSchema$/);
     }
@@ -118,17 +121,38 @@ describe("getOpenAIClient", () => {
     });
   });
 
-  it("omits default headers for generic openai-compatible endpoints", async () => {
-    vi.stubEnv("OPENAI_BASE_URL", "https://api.openai.com/v1");
-
-    await callStructuredWithMock({
-      assertClientConfig: (config) => {
-        expect(config.apiKey).toBe("sk-test");
-        expect(config.baseURL).toBe("https://api.openai.com/v1");
-        expect(config.defaultHeaders).toBeUndefined();
-      },
+  it("uses the new endpoint and its own headers when the configured provider changes", async () => {
+    vi.stubEnv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1");
+    vi.stubEnv("OPENROUTER_APP_TITLE", "ReadYourUsers");
+    const config = vi.fn();
+    await callStructuredWithMock({ assertClientConfig: config });
+    vi.stubEnv("OPENAI_BASE_URL", "http://localhost:11434/v1");
+    const { callStructured } = await import("../../src/llm/client.js");
+    const { z } = await import("zod");
+    await callStructured({
+      model: "test", userPrompt: "", systemPrompt: "", schemaName: "test",
+      schema: z.object({ value: z.number() }),
     });
+    expect(config.mock.calls.map(([{ baseURL, defaultHeaders }]) => [baseURL, defaultHeaders])).toEqual([
+      ["https://openrouter.ai/api/v1", expect.objectContaining({ "X-Title": "ReadYourUsers" })],
+      ["http://localhost:11434/v1", undefined],
+    ]);
   });
+
+  it.each(["https://api.openai.com/v1", "https://openrouter.ai:8443/v1", "https://api.teamorouter.com/v1"])(
+    "keeps OpenRouter attribution headers off %s", async baseUrl => {
+      vi.stubEnv("OPENAI_BASE_URL", baseUrl);
+      vi.stubEnv("OPENROUTER_HTTP_REFERER", "https://readyourusers.test");
+      vi.stubEnv("OPENROUTER_APP_TITLE", "ReadYourUsers");
+      await callStructuredWithMock({
+        assertClientConfig: (config) => {
+          expect(config.apiKey).toBe("sk-test");
+          expect(config.baseURL).toBe(baseUrl);
+          expect(config.defaultHeaders).toBeUndefined();
+        },
+      });
+    }
+  );
 
   it("retries OpenRouter requests with configured fallback models on retryable errors", async () => {
     vi.stubEnv("OPENAI_BASE_URL", "https://openrouter.ai/api/v1");
@@ -304,7 +328,7 @@ it("only accepts the requested Anthropic tool and validates its input", async ()
   const wrong = { type: "tool_use", name: "other", input: { value: 0 } };
   const create = vi.fn().mockResolvedValueOnce({ content: [wrong] }).mockResolvedValueOnce({
     content: [wrong, { ...wrong, name: "wanted", input: { value: 1 } }],
-  });
+  }).mockResolvedValueOnce({ content: [{ ...wrong, name: "wanted", input: { value: "private text" } }] });
   vi.doMock("@anthropic-ai/sdk", () => ({ default: class { messages = { create }; } }));
   try {
     const { callStructured } = await import("../../src/llm/client.js");
@@ -313,6 +337,8 @@ it("only accepts the requested Anthropic tool and validates its input", async ()
       schema: z.object({ value: z.number() }) };
     await expect(callStructured(request)).rejects.toThrow(/tool_use/);
     await expect(callStructured(request)).resolves.toEqual({ value: 1 });
+    await expect(callStructured({ ...request, schema: z.object({ value: z.enum(["yes", "no"]) }) }))
+      .rejects.toThrow(/^Invalid LLM response for wanted at value \(invalid_enum_value\)$/);
   } finally {
     vi.doUnmock("@anthropic-ai/sdk");
     vi.unstubAllEnvs();

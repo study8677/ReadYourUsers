@@ -67,3 +67,28 @@ it("preserves malformed README sections instead of deleting unrelated content", 
   await expect(generate()).rejects.toThrow(/markers/);
   expect(readFileSync(path("README.md"), "utf8")).toBe(text);
 });
+
+it("validates both snapshots before replacing any previously published files", async () => {
+  const { path, clusters, generate } = setup();
+  await generate();
+  const files = ["README.md", "README.zh.md", "reports/latest/cross-product.json",
+    ...["latest", "archive/2026-W01"].flatMap(dir =>
+      ["", ".zh"].map(suffix => `reports/${dir}/org-app${suffix}.md`))];
+  const contents = () => files.map(file => readFileSync(path(file), "utf8"));
+  writeFileSync(path("README.zh.md"), "<!-- READYOURUSERS:START -->unfinished");
+  const before = contents();
+  writeJSON(clusters, { ...aggregation, clusters: [{ ...cluster, title: "Replacement" }] });
+  await expect(generate()).rejects.toThrow(/markers.*README.zh.md/);
+  expect(contents()).toEqual(before);
+});
+
+it("keeps CRLF line endings when appending and replacing snapshot sections", async () => {
+  const { path, generate } = setup();
+  const readme = path("README.md");
+  writeFileSync(readme, "intro\r\n");
+  await generate();
+  const first = readFileSync(readme, "utf8");
+  expect(first).not.toMatch(/(?<!\r)\n/);
+  await generate();
+  expect(readFileSync(readme, "utf8")).toBe(first);
+});

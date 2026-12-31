@@ -10,6 +10,7 @@ import { ThemeMatchSchema } from "../schemas/analysis.js";
 import { THEME_MATCH_SYSTEM_PROMPT, buildThemeMatchPrompt } from "../llm/prompts.js";
 import { AGGREGATION_MODEL } from "../config/constants.js";
 import { logger } from "../utils/logger.js";
+import { isFatalModelError } from "../utils/errors.js";
 
 export interface CrossProductInput {
   config: RepoConfig;
@@ -258,6 +259,7 @@ export async function buildCrossProductSummaryWithLlm(
       uniqueThemes,
     };
   } catch (error) {
+    if (isFatalModelError(error)) throw error;
     logger.warn("LLM theme matching failed, falling back to string-based matching", {
       error: error instanceof Error ? error.message : String(error),
     });

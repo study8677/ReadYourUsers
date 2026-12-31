@@ -98,6 +98,18 @@ export async function writeCrossProductSummary(
   maxAgeHours?: number,
   now = new Date()
 ): Promise<CrossProductSummary | null> {
+  const summary = await prepareCrossProductSummary(configs, dataDir, useLlmThemes, maxAgeHours, now);
+  if (summary) writeJSON(resolve(outputDir, "latest", "cross-product.json"), summary);
+  return summary;
+}
+
+async function prepareCrossProductSummary(
+  configs: RepoConfig[],
+  dataDir: string,
+  useLlmThemes: boolean,
+  maxAgeHours: number | undefined,
+  now: Date
+): Promise<CrossProductSummary | null> {
   validateMaxAgeHours(maxAgeHours);
   const inputs = configs
     .map((config) => {
@@ -120,11 +132,9 @@ export async function writeCrossProductSummary(
     return null;
   }
 
-  const summary = useLlmThemes
-    ? await buildCrossProductSummaryWithLlm(inputs)
+  return useLlmThemes
+    ? buildCrossProductSummaryWithLlm(inputs)
     : buildCrossProductSummary(inputs);
-  writeJSON(resolve(outputDir, "latest", "cross-product.json"), summary);
-  return summary;
 }
 
 export async function generateReports(
@@ -155,7 +165,12 @@ export async function generateReports(
     .filter((c) => c.rising_score > 1)
     .sort((a, b) => b.rising_score - a.rising_score);
 
-  // Generate both English and Chinese reports
+  // Resolve all input, marker and provider failures before replacing any files.
+  const readmes = prepareReadmes(repo, repoConfig, aggregation, byDemand, byRising, now);
+  const summary = await prepareCrossProductSummary(
+    repoConfigs, dataDir, options.useLlmThemes ?? false, maxAgeHours, now
+  );
+
   for (const lang of ["en", "zh"] as Lang[]) {
     const report = generateWeeklyReportMd(aggregation, repoConfig, byDemand, byRising, week, now, lang);
     const suffix = lang === "zh" ? ".zh" : "";
@@ -171,28 +186,14 @@ export async function generateReports(
     logger.info(`${lang.toUpperCase()} report written to ${latestPath}`);
   }
 
-  const readmeUpdated = updateReadme(
-    repo,
-    repoConfig,
-    aggregation,
-    byDemand,
-    byRising,
-    now
-  );
-
-  await writeCrossProductSummary(
-    repoConfigs,
-    dataDir,
-    outputDir,
-    options.useLlmThemes ?? false,
-    maxAgeHours,
-    now
-  );
+  for (const { path, content } of readmes) writeAtomic(path, content);
+  logger.info("README.md + README.zh.md updated");
+  if (summary) writeJSON(resolve(outputDir, "latest", "cross-product.json"), summary);
 
   return {
     repo,
     reportPath: resolve(outputDir, "latest", `${slug}.md`),
-    readmeUpdated,
+    readmeUpdated: true,
   };
 }
 
@@ -329,61 +330,42 @@ function generateWeeklyReportMd(
   return lines.join("\n");
 }
 
-function updateReadme(
+function prepareReadmes(
   repo: string,
   repoConfig: RepoConfig,
   aggregation: RepoAggregation,
   byDemand: RepoAggregation["clusters"],
   byRising: RepoAggregation["clusters"],
   now: Date
-): boolean {
+) {
   const slug = repoSlug(repo);
-  const marker = {
-    start: "<!-- READYOURUSERS:START -->",
-    end: "<!-- READYOURUSERS:END -->",
-  };
-
-  // ===================== English README.md =====================
-  writeReadmeFile(
-    resolve(process.cwd(), "README.md"),
-    marker,
-    buildEnglishReadme(repo, repoConfig, slug, aggregation, byDemand, byRising, now)
-  );
-
-  // ===================== Chinese README.zh.md =====================
-  writeReadmeFile(
-    resolve(process.cwd(), "README.zh.md"),
-    marker,
-    buildChineseReadme(repo, repoConfig, slug, aggregation, byDemand, byRising, now)
-  );
-
-  logger.info("README.md + README.zh.md updated");
-  return true;
+  return [
+    { file: "README.md", render: buildEnglishReadme },
+    { file: "README.zh.md", render: buildChineseReadme },
+  ].map(({ file, render }) => {
+    const path = resolve(process.cwd(), file);
+    const template = render(repo, repoConfig, slug, aggregation, byDemand, byRising, now);
+    return { path, content: prepareReadmeFile(path, template) };
+  });
 }
 
-function writeReadmeFile(
+function prepareReadmeFile(
   path: string,
-  marker: { start: string; end: string },
   content: { section: string; fullPage: string }
-): void {
-  if (existsSync(path)) {
-    let readme = readFileSync(path, "utf-8");
-    const startIdx = readme.indexOf(marker.start);
-    const endIdx = readme.indexOf(marker.end);
-    if (startIdx === -1 && endIdx === -1) {
-      readme += "\n\n" + content.section;
-    } else if (startIdx < 0 || endIdx <= startIdx ||
-        startIdx !== readme.lastIndexOf(marker.start) || endIdx !== readme.lastIndexOf(marker.end)) {
-      throw new Error(`Invalid snapshot markers in ${path}`);
-    } else {
-      readme =
-        readme.slice(0, startIdx) +
-        content.section +
-        readme.slice(endIdx + marker.end.length);
-    }
-    writeAtomic(path, readme);
-  } else {
-    writeAtomic(path, content.fullPage);
+): string {
+  if (!existsSync(path)) return content.fullPage;
+  const start = "<!-- READYOURUSERS:START -->";
+  const end = "<!-- READYOURUSERS:END -->";
+  const readme = readFileSync(path, "utf8");
+  const startIdx = readme.indexOf(start);
+  const endIdx = readme.indexOf(end);
+  const newline = readme.includes("\r\n") ? "\r\n" : "\n";
+  const section = content.section.replaceAll("\n", newline);
+  if (startIdx === -1 && endIdx === -1) return readme + newline + newline + section;
+  if (startIdx < 0 || endIdx <= startIdx ||
+      startIdx !== readme.lastIndexOf(start) || endIdx !== readme.lastIndexOf(end)) {
+    throw new Error(`Invalid snapshot markers in ${path}`);
   }
+  return readme.slice(0, startIdx) + section + readme.slice(endIdx + end.length);
 }
 
