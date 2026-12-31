@@ -128,7 +128,12 @@
           t("这个主题没有符合筛选条件的反馈。你可以重置筛选。","No issues match this topic with the current filters. You can reset the filters.")+'</p>'+
           (ranked.length ? '<label>'+t("查看其他主题","Explore another topic")+' <select id="available-topic"><option value="" disabled selected>'+
             t("选择主题","Select topic")+'</option>'+ranked.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.title)+'</option>').join("")+'</select></label>' : "")+'</section>';
-        if (ranked.length) $("#available-topic").onchange = e=>pick(e.target.value);
+        if (ranked.length) $("#available-topic").onchange = e=>{
+          pick(e.target.value);
+          const mobile = $("#mobile-topic");
+          const target = mobile.getClientRects().length ? mobile : $("[data-topic][aria-pressed=true]");
+          target.focus();
+        };
         return;
       }
       results.innerHTML = '<p class="empty">'+t("没有符合条件的反馈。请更换产品或重置筛选。","No matches. Try another product or reset filters.")+'</p>';

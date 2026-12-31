@@ -166,9 +166,20 @@ test("shared feedback links keep a known topic even when its issues no longer ma
       assert.equal(new URL(await page.locator(".lang-switch").evaluate(el => (el as HTMLAnchorElement).href)).searchParams.get("topic"), "setup");
       await page.locator(".lang-switch").click();
     }
-    await page.locator("#available-topic").selectOption("access");
-    assert.equal(currentTopic(), "access");
-    assert.equal(await page.locator("a.evidence").count(), 2);
+    for (const lang of ["en", "zh"]) {
+      for (const width of [390, 760, 761, 1280]) {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(base.replace("/en/", `/${lang}/`));
+        const alternative = page.locator("#available-topic");
+        assert.equal(await alternative.evaluate(el => el === document.activeElement), false);
+        await alternative.focus();
+        await alternative.selectOption("access");
+        assert.equal(currentTopic(), "access");
+        assert.equal(await page.locator("a.evidence").count(), 2);
+        const target = width <= 760 ? "#mobile-topic" : "[data-topic=access][aria-pressed=true]";
+        assert.ok(await page.locator(target).evaluate(el => el === document.activeElement), `${lang} at ${width}px`);
+      }
+    }
 
     // All issues are filtered out: explain the shared topic and leave Reset usable.
     await page.goto(base + "&q=missing");
