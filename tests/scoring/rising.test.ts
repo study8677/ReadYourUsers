@@ -57,3 +57,10 @@ describe("computeRisingScore", () => {
     expect(score).toBe(3);
   });
 });
+
+it("includes exact week boundaries and excludes future and invalid dates", () => {
+  const now = new Date("2026-03-02T00:00:00Z");
+  const issues = [-1, 0, 7, 14, 15].map(days => makeAnalysis(days, now));
+  issues.push({ ...issues[0], created_at: "2026-02-30" });
+  expect(computeRisingScore(issues, now)).toBe(1.5);
+});

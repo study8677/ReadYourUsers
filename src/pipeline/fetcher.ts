@@ -1,3 +1,5 @@
+import { cacheMeta, rawIssue, rawIssues } from "../schemas/artifacts.js";
+import { cutoffTime } from "../utils/dates.js";
 import { Octokit } from "@octokit/rest";
 import { throttling } from "@octokit/plugin-throttling";
 import { resolve } from "node:path";
@@ -72,18 +74,31 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
   const issuesPath = resolve(dir, "issues.json");
   const metaPath = resolve(dir, "meta.json");
 
-  const octokit = createOctokit();
+  const startedAt = new Date().toISOString();
+  if (maxPages !== undefined && (!Number.isSafeInteger(maxPages) || maxPages < 1)) {
+    throw new Error("maxPages must be a positive integer");
+  }
 
   // Load existing cache
   let existingIssues: RawIssue[] = [];
-  let meta: RepoCacheMeta | null = null;
+  let meta;
   if (!force) {
-    existingIssues = readJSON<RawIssue[]>(issuesPath) ?? [];
-    meta = readJSON<RepoCacheMeta>(metaPath);
+    const cached = readJSON(issuesPath, rawIssues);
+    existingIssues = cached ?? [];
+    if (cached) meta = readJSON(metaPath, cacheMeta(repo));
+    if (meta?.total_issues !== undefined && meta.total_issues !== existingIssues.length) {
+      logger.warn(`Ignoring inconsistent cache metadata at ${metaPath}`);
+      meta = null;
+    }
   }
 
   const existingMap = new Map(existingIssues.map((i) => [i.number, i]));
-  const resumeSince = meta?.incomplete_since === undefined ? meta?.last_fetched : meta.incomplete_since;
+  // GitHub timestamps have whole-second precision. Replay the second in
+  // which the previous request started, but keep explicit cutoffs exact.
+  let resumeSince = meta?.incomplete_since;
+  if (meta && resumeSince === undefined) {
+    resumeSince = new Date(Math.floor(Date.parse(meta.last_fetched) / 1000) * 1000).toISOString();
+  }
   const sinceDate = since ?? resumeSince ?? undefined;
 
   logger.info(`Fetching issues from ${repo}`, {
@@ -94,21 +109,25 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
   // GitHub filters by last update, before ordering and pagination. Ask for
   // the preceding whole second so an update exactly at our cutoff survives
   // an exclusive API boundary; apply the precise cutoff below.
-  const cutoff = sinceDate ? Date.parse(sinceDate) : NaN;
+  const cutoff = sinceDate !== undefined ? cutoffTime(sinceDate) : NaN;
+  const octokit = createOctokit();
   const apiSince = Number.isFinite(cutoff)
     ? new Date((Math.ceil(cutoff / 1000) - 1) * 1000).toISOString()
     : undefined;
   const window = sinceDate ?? null;
   let currentEtag: string | null = null;
   let completeWindow: string | null | undefined;
-  let incompleteSince: string | null | undefined;
+  // A narrower explicit query cannot close a gap left by an earlier request.
+  const hasGap = since !== undefined && (resumeSince === null ||
+    (resumeSince !== undefined && Date.parse(resumeSince) < cutoff));
+  let incompleteSince = hasGap ? resumeSince : undefined;
   let page = 1;
   let newCount = 0;
   let updatedCount = 0;
 
   while (true) {
     if (maxPages && page > maxPages) {
-      incompleteSince = window;
+      if (!hasGap) incompleteSince = window;
       break;
     }
 
@@ -192,7 +211,12 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
         html_url: item.html_url,
       };
 
+      const checked = rawIssue.safeParse(issue);
+      if (!checked.success) {
+        throw new Error(`Invalid GitHub issue ${repo}#${issue.number}: ${checked.error.issues[0].path.join(".")}`);
+      }
       const existing = existingMap.get(issue.number);
+      if (existing && Date.parse(existing.updated_at) > Date.parse(issue.updated_at)) continue;
       if (!existing) {
         newCount++;
       } else if (existing.updated_at !== issue.updated_at) {
@@ -217,7 +241,7 @@ export async function fetchIssues(options: FetchOptions): Promise<FetchResult> {
     etag: currentEtag,
     etag_complete_since: completeWindow,
     incomplete_since: incompleteSince,
-    last_fetched: new Date().toISOString(),
+    last_fetched: startedAt,
     total_issues: allIssues.length,
     oldest_created_at: allIssues.length > 0 ? allIssues[allIssues.length - 1].created_at : null,
     newest_created_at: allIssues.length > 0 ? allIssues[0].created_at : null,

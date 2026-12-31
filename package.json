@@ -10,6 +10,7 @@
     "dev": "tsx src/cli.ts",
     "local": "tsx src/local.ts",
     "feedback": "tsx src/feedback.ts",
+    "typecheck": "tsc --noEmit",
     "build": "tsc",
     "site:build": "tsx src/site/build.ts",
     "test": "vitest run",

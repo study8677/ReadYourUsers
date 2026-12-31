@@ -5,6 +5,7 @@ import {
   StaleAggregatedDataError,
 } from "../pipeline/generator.js";
 import { logger } from "../utils/logger.js";
+import { isFatalModelError } from "../utils/errors.js";
 
 interface GenerateCommandOptions {
   config: string;
@@ -19,7 +20,7 @@ export async function generateCommand(
   options: GenerateCommandOptions
 ): Promise<void> {
   const configs = loadRepoConfigs(options.config);
-  const repos = repo ? [repo] : configs.map((c) => c.repo);
+  const repos = repo !== undefined ? [repo] : configs.map((c) => c.repo);
   let generatedCount = 0;
 
   for (const r of repos) {
@@ -59,6 +60,7 @@ export async function generateCommand(
         error: error instanceof Error ? error.message : String(error),
       });
       process.exitCode = 1;
+      if (isFatalModelError(error)) break;
     }
   }
 

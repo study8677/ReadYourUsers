@@ -1,5 +1,5 @@
 import type { NeedCluster } from "../models/cluster.js";
-import type { ProductSummaryCard } from "../models/site.js";
+import { isoDate } from "../utils/dates.js";
 import { PROJECT_GITHUB_URL } from "../config/constants.js";
 import { ui, type UiLang } from "./i18n.js";
 
@@ -31,11 +31,12 @@ export function escapeHtml(input: string): string {
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 }
 
 export function formatDate(value: string | undefined): string {
-  return value ? value.slice(0, 10) : "";
+  return value && isoDate.safeParse(value).success ? new Date(value).toISOString().slice(0, 10) : "";
 }
 
 export function prefix(depth: number): string {
@@ -46,13 +47,40 @@ export function routeFor(uiLang: UiLang, path: string): string {
   return `${uiLang}/${path}`;
 }
 
+export function scriptJSON(value: unknown): string {
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError("Cannot serialize script data as JSON");
+  return json.replace(/[<>&\u2028\u2029]/g,
+    c => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+}
+
+function link(href: string, label: string): string {
+  const text = escapeHtml(label);
+  if (!href || /[\x00-\x20\x7f\\<>"]/.test(href) || href.startsWith("//")) return text;
+  try {
+    const url = new URL(href, "https://local.invalid/");
+    if (url.protocol !== "https:" && url.protocol !== "http:") return text;
+  } catch {
+    return text;
+  }
+  return `<a href="${escapeHtml(href)}">${text}</a>`;
+}
+
 export function applyInlineMarkdown(text: string): string {
-  let html = escapeHtml(text);
-  html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
-  html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
-  html = html.replace(/\*([^*]+)\*/g, "<em>$1</em>");
-  html = html.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
-  return html;
+  // Parse raw text only, including inside emphasis, never generated attributes.
+  const tokens = /`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)|\*\*([^*]+)\*\*|\*([^*]+)\*/g;
+  let html = "";
+  let start = 0;
+  for (const match of text.matchAll(tokens)) {
+    const [token, code, label, href, bold, italic] = match;
+    html += escapeHtml(text.slice(start, match.index));
+    if (code) html += `<code>${escapeHtml(code)}</code>`;
+    else if (href) html += link(href, label);
+    else if (bold) html += `<strong>${applyInlineMarkdown(bold)}</strong>`;
+    else html += `<em>${applyInlineMarkdown(italic)}</em>`;
+    start = match.index + token.length;
+  }
+  return html + escapeHtml(text.slice(start));
 }
 
 export function markdownToHtml(markdown: string): string {
@@ -88,7 +116,7 @@ export function markdownToHtml(markdown: string): string {
         i += 1;
       }
 
-      const rows = tableLines.map((row) => row.slice(1, -1).split("|").map((cell) => applyInlineMarkdown(cell.trim())));
+      const rows = tableLines.map((row) => row.slice(1, -1).split(/(?<!\\)\|/).map((cell) => applyInlineMarkdown(cell.trim().replaceAll("\\|", "|"))));
       const [header, , ...body] = rows;
       out.push(
         "<table><thead><tr>" +
@@ -162,7 +190,7 @@ export function pageTemplate(params: {
   const archiveHref = `${base}/${routeFor(uiLang, "archive/index.html")}`;
   const compareHref = `${base}/${routeFor(uiLang, "compare/index.html")}`;
   const toolsHref = `${base}/${routeFor(uiLang, "tools/index.html")}`;
-  const altHref = `${base}/${alternateRoutePath}`;
+  const altHref = `${base}/${escapeHtml(alternateRoutePath)}`;
 
   return `<!doctype html>
 <html lang="${t.htmlLang}">
@@ -173,8 +201,8 @@ export function pageTemplate(params: {
     <meta name="description" content="${escapeHtml(description)}" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23073f41'/%3E%3Cpath d='M9 25V13M23 25V10' stroke='white' stroke-width='4'/%3E%3Cpath d='M16 25V7' stroke='%2378f2cb' stroke-width='4'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="${styleHref}" />
-    <link rel="alternate" hreflang="en" href="${uiLang === "en" ? `${base}/${routePath}` : altHref}" />
-    <link rel="alternate" hreflang="zh" href="${uiLang === "zh" ? `${base}/${routePath}` : altHref}" />
+    <link rel="alternate" hreflang="en" href="${uiLang === "en" ? `${base}/${escapeHtml(routePath)}` : altHref}" />
+    <link rel="alternate" hreflang="zh" href="${uiLang === "zh" ? `${base}/${escapeHtml(routePath)}` : altHref}" />
     <link rel="alternate" hreflang="x-default" href="${base}/index.html" />
   </head>
   <body>
@@ -226,7 +254,7 @@ export function buildClusterCard(cluster: NeedCluster, uiLang: UiLang): string {
     .slice(0, 3)
     .map((url) => {
       const id = url.split("/").pop() ?? "issue";
-      return `<a href="${url}">#${id}</a>`;
+      return link(url, `#${id}`);
     })
     .join(" · ");
 
@@ -254,7 +282,7 @@ export function buildSignalCard(
 
   return `<article class="cluster-card">
     <div class="cluster-meta"><span class="pill">${escapeHtml(signal.productName)}</span><span>${signal.volume} ${t.clusterIssues}</span><span>${signal.demandScore.toFixed(1)} ${t.clusterDemand}</span></div>
-    <h3><a href="${href}">${escapeHtml(signal.title)}</a></h3>
+    <h3>${link(href, signal.title)}</h3>
     <p>${escapeHtml(signal.category)}</p>
   </article>`;
 }

@@ -62,7 +62,7 @@ export function buildToolsPage(uiLang: UiLang, visibleProducts: ProductSummaryCa
         ${products
           .map(
             (product) =>
-              `<li><strong><a href="../products/${product.slug}.html">${escapeHtml(product.displayName)}</a></strong><span>${metric(product)}</span></li>`
+              `<li><strong><a href="../products/${escapeHtml(product.slug)}.html">${escapeHtml(product.displayName)}</a></strong><span>${metric(product)}</span></li>`
           )
           .join("")}
       </ol>
@@ -75,7 +75,7 @@ export function buildToolsPage(uiLang: UiLang, visibleProducts: ProductSummaryCa
 
       return `<article class="repo-card">
         <div class="repo-card-head">
-          <h2><a href="../products/${product.slug}.html">${escapeHtml(product.displayName)}</a></h2>
+          <h2><a href="../products/${escapeHtml(product.slug)}.html">${escapeHtml(product.displayName)}</a></h2>
           <span>${formatDate(product.generatedAt)}</span>
         </div>
         <p>${escapeHtml(topNeed?.summary ?? "")}</p>
@@ -85,8 +85,8 @@ export function buildToolsPage(uiLang: UiLang, visibleProducts: ProductSummaryCa
           <span>${escapeHtml(product.dominantCategory ?? "—")}</span>
         </div>
         <div class="report-links">
-          <a href="../products/${product.slug}.html">${t.toolsViewProduct}</a>
-          <a href="${base}/${routeFor(uiLang, `latest/${product.slug}.html`)}">${t.productLatestReport}</a>
+          <a href="../products/${escapeHtml(product.slug)}.html">${t.toolsViewProduct}</a>
+          <a href="${base}/${routeFor(uiLang, `latest/${escapeHtml(product.slug)}.html`)}">${t.productLatestReport}</a>
           ${
             risingNeed
               ? `<span>${t.productRisingNeed}: ${escapeHtml(shortTitle(risingNeed.title, 42))} (${formatRisingScore(risingNeed.rising_score)})</span>`

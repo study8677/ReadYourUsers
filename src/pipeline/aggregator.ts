@@ -1,6 +1,9 @@
+import { analysisCache, issueVersions } from "../schemas/artifacts.js";
+import { matchesIssue } from "./issue-version.js";
+import { cutoffTime, isoDate } from "../utils/dates.js";
 import { resolve } from "node:path";
 import { createHash } from "node:crypto";
-import type { IssueAnalysis, AnalysisCache } from "../models/analysis.js";
+import type { IssueAnalysis } from "../models/analysis.js";
 import type { NeedCluster, RepoAggregation } from "../models/cluster.js";
 import { ClusterSummarySchema, ClusterMergeSchema } from "../schemas/analysis.js";
 import { callStructured } from "../llm/client.js";
@@ -23,7 +26,6 @@ import {
 import { textSimilarity } from "../utils/similarity.js";
 import { mapWithConcurrency } from "../utils/concurrency.js";
 import { isFatalModelError } from "../utils/errors.js";
-import type { RawIssue } from "../models/issue.js";
 import { logger } from "../utils/logger.js";
 
 export interface AggregateOptions {
@@ -146,6 +148,19 @@ async function llmMergeClusters(
   return result;
 }
 
+export function clusterDateRange(analyses: IssueAnalysis[]) {
+  const { first, last } = analyses.reduce((range, analysis) => {
+    const time = Date.parse(analysis.created_at);
+    range.first = Math.min(range.first, time);
+    range.last = Math.max(range.last, time);
+    return range;
+  }, { first: Infinity, last: -Infinity });
+  return {
+    date_first_seen: new Date(first).toISOString(),
+    date_last_seen: new Date(last).toISOString(),
+  };
+}
+
 export async function aggregateIssues(
   options: AggregateOptions
 ): Promise<RepoAggregation> {
@@ -161,7 +176,7 @@ export async function aggregateIssues(
   const cachePath = resolve(dataDir, "analyzed", slug, "analyses.json");
   const outputPath = resolve(dataDir, "aggregated", slug, "clusters.json");
 
-  const cache = readJSON<AnalysisCache>(cachePath);
+  const cache = readJSON(cachePath, analysisCache(repo));
   if (!cache || cache.analyses.length === 0) {
     throw new Error(
       `No analyses found at ${cachePath}. Run 'ryu analyze ${repo}' first.`
@@ -170,14 +185,19 @@ export async function aggregateIssues(
 
   const now = new Date();
   const since = options.since ?? new Date(now.getTime() - TREND_WINDOW_DAYS * 86400000).toISOString();
-  const sinceMs = Date.parse(since);
+  const sinceMs = cutoffTime(since);
+  const inWindow = (date: string) => isoDate.safeParse(date).success &&
+    Date.parse(date) >= sinceMs && Date.parse(date) <= now.getTime();
   // Match the analyzed window and ignore outdated versions after partial failures.
-  const raw = readJSON<RawIssue[]>(resolve(dataDir, "raw", slug, "issues.json"));
-  const versions = raw && new Map(raw.filter(issue => Date.parse(issue.created_at) >= sinceMs)
-    .slice(0, options.limit).map(issue => [issue.number, issue.updated_at]));
-  const current = cache.analyses.filter(a => Date.parse(a.created_at) >= sinceMs &&
-    (!versions || (versions.has(a.issue_number) &&
-      versions.get(a.issue_number) === cache.issue_versions[a.issue_number])));
+  const raw = readJSON(resolve(dataDir, "raw", slug, "issues.json"), issueVersions);
+  const versions = raw && new Map(raw.filter(issue => inWindow(issue.created_at))
+    .slice(0, options.limit).map(issue => [issue.number, issue]));
+  const current = cache.analyses.filter(a => {
+    if (!inWindow(a.created_at)) return false;
+    if (!versions) return true;
+    const issue = versions.get(a.issue_number);
+    return issue && matchesIssue(a, cache.issue_versions[a.issue_number], issue);
+  });
   const analyses = current.filter(a => a.should_include);
   logger.info(`Aggregating ${analyses.length} issues for ${repo}`, {
     total: current.length,
@@ -217,9 +237,8 @@ export async function aggregateIssues(
   );
 
   // Compute global max engagement for fair cross-cluster scoring
-  const globalMaxEngagement = Math.max(
-    ...analyses.map((a) => a.reactions_total + a.comments_count * 2),
-    1
+  const globalMaxEngagement = analyses.reduce(
+    (max, a) => Math.max(max, a.reactions_total + a.comments_count * 2), 1
   );
 
   // Step 3: Generate LLM summaries for each cluster
@@ -282,7 +301,6 @@ export async function aggregateIssues(
     const openCount = pc.analyses.filter((a) => a.state === "open").length;
     const closedCount = pc.analyses.filter((a) => a.state === "closed").length;
 
-    const dates = pc.analyses.map((a) => new Date(a.created_at).getTime());
     const avgReactions =
       pc.analyses.reduce((s, a) => s + a.reactions_total, 0) / pc.analyses.length;
     const avgComments =
@@ -304,8 +322,7 @@ export async function aggregateIssues(
       closed_count: closedCount,
       avg_reactions: Math.round(avgReactions * 10) / 10,
       avg_comments: Math.round(avgComments * 10) / 10,
-      date_first_seen: new Date(Math.min(...dates)).toISOString(),
-      date_last_seen: new Date(Math.max(...dates)).toISOString(),
+      ...clusterDateRange(pc.analyses),
       repos_affected: [repo],
     });
   }
@@ -314,7 +331,7 @@ export async function aggregateIssues(
   needClusters.sort((a, b) => b.demand_score - a.demand_score);
 
   // Build category breakdown
-  const categoryBreakdown: Record<string, number> = {};
+  const categoryBreakdown: Record<string, number> = Object.create(null);
   for (const c of needClusters) {
     categoryBreakdown[c.category] = (categoryBreakdown[c.category] ?? 0) + 1;
   }
@@ -403,7 +420,7 @@ function groupByModuleTag(analyses: IssueAnalysis[]): PreCluster[] {
     if (primaryTag.includes(":")) {
       primaryTag = primaryTag.split(":")[0];
     }
-    primaryTag = primaryTag.toLowerCase();
+    primaryTag = primaryTag.trim().toLowerCase() || "other";
 
     const list = groups.get(primaryTag) ?? [];
     list.push(analysis);

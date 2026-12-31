@@ -1,3 +1,4 @@
+import { isoDate } from "../utils/dates.js";
 import type { RawIssue } from "../models/issue.js";
 
 export interface Sample {
@@ -70,15 +71,23 @@ export const topics: [string, RegExp, string, string, string, string][] = [
     "Windows 环境兼容", "Windows compatibility", "区分原生 Windows、WSL 与 PowerShell，确认故障发生在哪种环境。", "Reproduce separately on Windows, WSL and PowerShell to isolate the environment."],
 ];
 export function collectFeedback(samples: Sample[], to: string): Feedback {
-  const from = new Date(Date.parse(to) - 7 * 86400000).toISOString();
+  if (!isoDate.safeParse(to).success) throw new Error("Invalid feedback end date");
+  const end = Date.parse(to);
+  const start = end - 7 * 86400000;
+  const from = new Date(start).toISOString();
+  const byRepo = new Map<string, Set<number>>();
   const authors = new Map<number, number>();
   const issues: Feedback["issues"] = [];
   const products = [];
   for (const { repo, name, issues: rows } of samples) {
-    const seen = new Set<number>();
+    const seen = byRepo.get(repo) ?? new Set<number>();
+    byRepo.set(repo, seen);
+    const first = seen.size === 0;
     for (const item of rows) {
-      const date = new Date(item.created_at).toISOString();
-      if (date < from || date > to || seen.has(item.number) || /\[bot\]$/i.test(item.user.login)) continue;
+      if (!isoDate.safeParse(item.created_at).success) continue;
+      const created = Date.parse(item.created_at);
+      if (created < start || created > end || seen.has(item.number) || /\[bot\]$/i.test(item.user.login)) continue;
+      const date = new Date(created).toISOString();
       seen.add(item.number);
       if (item.user.id && !authors.has(item.user.id)) authors.set(item.user.id, authors.size + 1);
       const title = item.title.replace(/\s+/g, " ").trim().replace(/\S+@\S+\.\S+|(?:sk-|ghp_|github_pat_)[\w-]{18,}/gi, "[redacted]");
@@ -86,7 +95,7 @@ export function collectFeedback(samples: Sample[], to: string): Feedback {
         author: authors.get(item.user.id) ?? null, open: item.state === "open",
         topic: topics.find(([, pattern]) => pattern.test(title))?.[0] ?? "other" });
     }
-    if (seen.size) products.push({ repo, name });
+    if (first && seen.size) products.push({ repo, name });
   }
-  return { from, to, sampled: samples.length, products, issues };
+  return { from, to: new Date(end).toISOString(), sampled: byRepo.size, products, issues };
 }

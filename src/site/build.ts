@@ -2,20 +2,21 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
-  writeFileSync,
 } from "node:fs";
 import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadRepoConfigs, repoSlug, type RepoConfig } from "../config/repos.js";
-import type { RepoAggregation } from "../models/cluster.js";
+import { readJSON, writeAtomic as writeText } from "../utils/files.js";
+import { crossProductSummary, feedbackSnapshot, repoAggregation } from "../schemas/artifacts.js";
 import type { CrossProductSummary } from "../models/site.js";
 import { ui, type UiLang } from "./i18n.js";
-import { routeFor, type ReportLang, type SiteReportEntry, type SitePaths } from "./html.js";
+import { scriptJSON, routeFor, type ReportLang, type SiteReportEntry, type SitePaths } from "./html.js";
 import { feedbackPage } from "./pages/feedback.js";
-import type { Feedback } from "../pipeline/feedback.js";
 import { buildHomePage } from "./pages/home.js";
 import { buildObservatoryHomePage } from "./pages/observatory.js";
 import { buildComparePage, getVisibleProducts } from "./pages/compare.js";
@@ -32,18 +33,8 @@ const COPY_BY_UI_LANG: Record<UiLang, ReportLang> = {
   zh: "zh",
 };
 
-function readJson<T>(path: string): T | null {
-  if (!existsSync(path)) return null;
-  return JSON.parse(readFileSync(path, "utf-8")) as T;
-}
-
 function ensureDir(path: string): void {
   mkdirSync(path, { recursive: true });
-}
-
-function writeText(path: string, content: string): void {
-  ensureDir(resolve(path, ".."));
-  writeFileSync(path, content, "utf-8");
 }
 
 function getSitePaths(rootDir: string): SitePaths {
@@ -60,7 +51,7 @@ function absoluteSitePath(siteDir: string, routePath: string): string {
 }
 
 function readCrossProductSummary(paths: SitePaths): CrossProductSummary | null {
-  return readJson<CrossProductSummary>(resolve(paths.reportsDir, "latest", "cross-product.json"));
+  return readJSON(resolve(paths.reportsDir, "latest", "cross-product.json"), crossProductSummary);
 }
 
 function rootRedirectPage(): string {
@@ -216,7 +207,7 @@ function collectLatestEntries(configs: RepoConfig[], paths: SitePaths): SiteRepo
         outputRawPath: absoluteSitePath(paths.siteDir, `reports/latest/${slug}${suffix}.md`),
         routePath: routeFor(uiLang, `latest/${slug}.html`),
         rawRoutePath: `reports/latest/${slug}${suffix}.md`,
-        aggregation: readJson<RepoAggregation>(resolve(paths.dataDir, slug, "clusters.json")) ?? undefined,
+        aggregation: readJSON(resolve(paths.dataDir, slug, "clusters.json"), repoAggregation(config.repo)) ?? undefined,
       });
     }
   }
@@ -242,9 +233,11 @@ function collectArchiveEntries(configs: RepoConfig[], paths: SitePaths): Map<str
 
     for (const uiLang of UI_LANGS) {
       for (const file of files) {
-        const fileReportLang: ReportLang = file.name.endsWith(".zh.md") ? "zh" : "en";
+        // A configured repository name can itself end in ".zh".
+        const stem = file.name.slice(0, -".md".length);
+        const fileReportLang: ReportLang = stem.endsWith(".zh") && !configBySlug.has(stem) ? "zh" : "en";
         if (fileReportLang !== COPY_BY_UI_LANG[uiLang]) continue;
-        const slug = file.name.replace(/\.zh\.md$|\.md$/g, "");
+        const slug = fileReportLang === "zh" ? stem.slice(0, -".zh".length) : stem;
         const config = configBySlug.get(slug);
         weekEntries.push({
           repo: config?.repo ?? slug,
@@ -269,8 +262,30 @@ function collectArchiveEntries(configs: RepoConfig[], paths: SitePaths): Map<str
 
 export function buildSite(rootDir = process.cwd()): void {
   const paths = getSitePaths(rootDir);
+  const staging = mkdtempSync(resolve(rootDir, ".ryu-build-"));
+  const next = resolve(staging, "next");
+  const previous = resolve(staging, "previous");
+  let published = false;
+  try {
+    renderSite({ ...paths, siteDir: next });
+    if (existsSync(paths.siteDir)) renameSync(paths.siteDir, previous);
+    try {
+      renameSync(next, paths.siteDir);
+      published = true;
+    } catch (error) {
+      if (existsSync(previous)) renameSync(previous, paths.siteDir);
+      throw error;
+    }
+  } finally {
+    // Keep the backup if restoring the old site also failed.
+    if (published || !existsSync(previous)) rmSync(staging, { recursive: true, force: true });
+  }
+  console.log(`Site generated at ${paths.siteDir}`);
+}
+
+function renderSite(paths: SitePaths): void {
   const configs = loadRepoConfigs(resolve(paths.rootDir, "config", "repos.json"));
-  const sample = readJson<Feedback>(resolve(paths.reportsDir, "latest", "feedback.json"));
+  const sample = readJSON(resolve(paths.reportsDir, "latest", "feedback.json"), feedbackSnapshot);
   const summary = readCrossProductSummary(paths);
   const active = summary && new Set(summary.products.map(product => product.repo));
   const latestEntries = collectLatestEntries(configs.filter(c => !active || active.has(c.repo)), paths);
@@ -279,17 +294,23 @@ export function buildSite(rootDir = process.cwd()): void {
   if (latestEntries.length === 0) {
     throw new Error("No latest reports found. Run the report generator first.");
   }
+  // Every report page links to its counterpart, even in preview mode.
+  const slugs = new Set(latestEntries.map(entry => entry.slug));
+  for (const lang of REPORT_LANGS) {
+    const available = new Set(latestEntries.filter(entry => entry.reportLang === lang).map(entry => entry.slug));
+    for (const slug of slugs) {
+      if (!available.has(slug)) throw new Error(`Missing ${lang} latest report for ${slug}`);
+    }
+  }
 
-  rmSync(paths.siteDir, { recursive: true, force: true });
   ensureDir(resolve(paths.siteDir, "assets"));
   const assets = resolve(paths.siteDir, "assets");
   const sources = fileURLToPath(new URL("../../src/site/", import.meta.url));
   writeText(resolve(assets, "style.css"), siteCss() + readFileSync(resolve(sources, "feedback.css"), "utf8"));
   if (sample) {
-    if (!sample.products.length || !sample.issues.length) throw new Error("Empty feedback sample");
     copyFileSync(resolve(sources, "feedback.js"), resolve(assets, "feedback.js"));
     writeText(resolve(assets, "feedback.json"), JSON.stringify(sample));
-    writeText(resolve(assets, "feedback-data.js"), "window.feedbackData=" + JSON.stringify(sample) + ";");
+    writeText(resolve(assets, "feedback-data.js"), "window.feedbackData=" + scriptJSON(sample) + ";");
   }
   writeText(resolve(paths.siteDir, ".nojekyll"), "");
   writeText(resolve(paths.siteDir, "index.html"), rootRedirectPage());
@@ -359,8 +380,6 @@ export function buildSite(rootDir = process.cwd()): void {
       );
     }
   }
-
-  console.log(`Site generated at ${paths.siteDir}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

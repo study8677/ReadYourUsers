@@ -137,6 +137,39 @@ describe("fetchIssues", () => {
     expect(readJSON<RawIssue[]>(result.cachedPath)?.map(i => i.number)).toEqual([2]);
   });
 
+  it("replays the entire second of an automatic watermark, including legacy fractional timestamps", async () => {
+    const dir = resolve(dataDir, "raw/test-test");
+    writeJSON(resolve(dir, "issues.json"), mockIssues);
+    writeJSON(resolve(dir, "meta.json"), { last_fetched: "2026-04-02T10:00:00.750Z", etag: null });
+    const updated = { ...mockIssues[0], updated_at: "2026-04-02T10:00:00Z", state: "closed" };
+    const list = vi.fn(async ({ since }) => ({
+      data: Date.parse(updated.updated_at) > Date.parse(since) ? [updated] : [], headers: {},
+    }));
+    mockOctokit(list);
+    const { fetchIssues } = await import("../../src/pipeline/fetcher.js");
+    const result = await fetchIssues({ repo: "test/test", dataDir });
+    expect(result.updatedIssues).toBe(1);
+    expect(readJSON(result.cachedPath)).toEqual([updated]);
+  });
+
+  it.each([null, "2026-03-01"])("keeps the unfinished window %s across a narrower fetch", async incomplete_since => {
+    const dir = resolve(dataDir, "raw/test-test");
+    writeJSON(resolve(dir, "issues.json"), mockIssues);
+    writeJSON(resolve(dir, "meta.json"), {
+      last_fetched: "2026-04-02T01:00:00Z", incomplete_since, etag: null,
+    });
+    const list = vi.fn().mockResolvedValue({ data: [], headers: {} });
+    mockOctokit(list);
+    const { fetchIssues } = await import("../../src/pipeline/fetcher.js");
+    const options = { repo: "test/test", dataDir };
+    await fetchIssues({ ...options, since: "2026-04-01" });
+    await fetchIssues(options);
+    expect(list.mock.calls.map(([q]) => q.since)).toEqual([
+      "2026-03-31T23:59:59.000Z", incomplete_since ? "2026-02-28T23:59:59.000Z" : undefined,
+    ]);
+    expect(readJSON(resolve(dir, "meta.json"))).not.toHaveProperty("incomplete_since");
+  });
+
   it("rechecks later pages when the first-page ETag stays the same", async () => {
     const first = Array.from({ length: 100 }, (_, i) => ({ ...mockIssues[0], number: i + 2 }));
     const last = { ...mockIssues[0] };
@@ -169,5 +202,49 @@ describe("fetchIssues", () => {
     expect(await fetch(cutoff)).toMatchObject({ totalFetched: 1, newIssues: 0, updatedIssues: 0 });
     await fetch("2026-01-01");
     expect(list.mock.calls.map(([q]) => q.headers?.["If-None-Match"])).toEqual([undefined, '"unchanged"', undefined]);
+  });
+
+  it("does not resume from orphaned or mismatched metadata and never downgrades a cached issue", async () => {
+    const dir = resolve(dataDir, "raw/test-test");
+    const opts = { repo: "test/test", dataDir };
+    const list = vi.fn().mockResolvedValue({ data: mockIssues, headers: {} });
+    mockOctokit(list);
+    const { fetchIssues } = await import("../../src/pipeline/fetcher.js");
+    const meta = { last_fetched: "2026-05-01T00:00:00Z", etag: "old", total_issues: 2 };
+    writeJSON(resolve(dir, "meta.json"), meta);
+    const result = await fetchIssues(opts);
+    expect(result.totalFetched).toBe(1);
+    const newer = { ...mockIssues[0], updated_at: meta.last_fetched };
+    writeJSON(result.cachedPath, [newer]);
+    writeJSON(resolve(dir, "meta.json"), meta);
+    expect((await fetchIssues(opts)).updatedIssues).toBe(0);
+    expect(readJSON(result.cachedPath)).toMatchObject([{ updated_at: newer.updated_at }]);
+    expect(list.mock.calls.map(([q]) => q.since)).toEqual([undefined, undefined]);
+  });
+
+  it("uses request start as the watermark and rejects corrupt updates without replacing files", async () => {
+    const start = "2026-04-02T10:00:00.000Z";
+    vi.useFakeTimers().setSystemTime(new Date(start));
+    try {
+      const list = vi.fn().mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(3000);
+        return { data: mockIssues, headers: {} };
+      }).mockResolvedValue({ data: [{ ...mockIssues[0], updated_at: "bad" }], headers: {} });
+      mockOctokit(list);
+      const { fetchIssues } = await import("../../src/pipeline/fetcher.js");
+      const opts = { repo: "test/test", dataDir };
+      await expect(fetchIssues({ ...opts, since: "no" })).rejects.toThrow(/since/);
+      await expect(fetchIssues({ ...opts, maxPages: 0 })).rejects.toThrow(/maxPages/);
+      const result = await fetchIssues(opts);
+      const meta = resolve(dataDir, "raw/test-test/meta.json");
+      expect(readJSON(meta)).toMatchObject({ last_fetched: start });
+      await expect(fetchIssues(opts)).rejects.toThrow(/updated_at/);
+      expect(readJSON(result.cachedPath)).toMatchObject([{ updated_at: mockIssues[0].updated_at }]);
+      writeJSON(meta, { last_fetched: "bad", etag: null });
+      await expect(fetchIssues(opts)).rejects.toThrow(/meta.json.*last_fetched/);
+      expect(list).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

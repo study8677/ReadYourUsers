@@ -1,3 +1,7 @@
+import { analysisCache, rawIssues } from "../schemas/artifacts.js";
+import { InvalidJSONError } from "../utils/files.js";
+import { matchesIssue } from "./issue-version.js";
+import { cutoffTime } from "../utils/dates.js";
 import { z } from "zod";
 import { resolve } from "node:path";
 import type { RawIssue } from "../models/issue.js";
@@ -51,41 +55,46 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
   const cachePath = resolve(dataDir, "analyzed", slug, "analyses.json");
 
   // Load issues, optionally filter by date
-  let issues = readJSON<RawIssue[]>(issuesPath);
+  let issues = readJSON(issuesPath, rawIssues);
   if (!issues || issues.length === 0) {
     throw new Error(
       `No issues found at ${issuesPath}. Run 'ryu fetch ${repo}' first.`
     );
   }
 
-  if (since) {
-    const sinceDate = new Date(since);
-    issues = issues.filter((i) => new Date(i.created_at) >= sinceDate);
+  const now = Date.now();
+  const sinceDate = since === undefined ? -Infinity : cutoffTime(since);
+  issues = issues.filter(issue => {
+    const created = Date.parse(issue.created_at);
+    return created >= sinceDate && created <= now;
+  });
+  if (since !== undefined) {
     logger.info(`Filtered to ${issues.length} issues since ${since}`);
   }
 
   if (options.limit) issues = issues.slice(0, options.limit);
 
-  // Load existing analyses
-  let cache = readJSON<AnalysisCache>(cachePath);
-  if (!cache || reAnalyze) {
-    cache = {
-      repo,
-      last_analyzed: new Date().toISOString(),
-      analyses: [],
-      issue_versions: {},
-    };
+  // Refresh only the selected issues. Explicit re-analysis can also
+  // rebuild a malformed cache, but must still propagate read failures.
+  let cache: z.infer<ReturnType<typeof analysisCache>> | null = null;
+  try {
+    cache = readJSON(cachePath, analysisCache(repo));
+  } catch (error) {
+    if (!reAnalyze || !(error instanceof InvalidJSONError)) throw error;
+    logger.warn(`Rebuilding invalid analysis cache at ${cachePath}`);
   }
 
-  const existingMap = new Map(cache.analyses.map((a) => [a.issue_number, a]));
+  const existingMap = new Map(cache?.analyses.map(a => [a.issue_number, a]));
 
   // Determine which issues need analysis
   const toAnalyze = issues.filter((issue) => {
     if (reAnalyze) return true;
-    const cachedVersion = cache!.issue_versions[issue.number];
-    return !cachedVersion || cachedVersion !== issue.updated_at;
+    const previous = existingMap.get(issue.number);
+    const cachedVersion = cache?.issue_versions[issue.number];
+    return !previous || !matchesIssue(previous, cachedVersion, issue);
   });
 
+  const skipped = issues.length - toAnalyze.length;
   logger.info(`Analyzing issues for ${repo}`, {
     total: issues.length,
     toAnalyze: toAnalyze.length,
@@ -96,7 +105,7 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
     logger.info("All issues already analyzed, skipping");
     return {
       repo,
-      totalAnalyzed: cache.analyses.length,
+      totalAnalyzed: skipped,
       newAnalyses: 0,
       skipped: issues.length,
       errors: 0,
@@ -143,7 +152,7 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
   })).flat();
 
   // Never mark an older cached analysis as current after a failed refresh.
-  const issueVersions = { ...cache.issue_versions };
+  const issueVersions = { ...cache?.issue_versions };
   const versions = new Map(toAnalyze.map(issue => [issue.number, issue.updated_at]));
   results.forEach(result => {
     existingMap.set(result.issue_number, result);
@@ -187,9 +196,9 @@ export async function analyzeIssues(options: AnalyzeOptions): Promise<AnalyzeRes
 
   return {
     repo,
-    totalAnalyzed: updatedCache.analyses.length,
+    totalAnalyzed: skipped + newCount,
     newAnalyses: newCount,
-    skipped: issues.length - toAnalyze.length,
+    skipped,
     errors: errorCount,
     attempted: toAnalyze.length,
     authErrors: authErrorCount,

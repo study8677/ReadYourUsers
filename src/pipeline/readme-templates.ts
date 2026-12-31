@@ -11,11 +11,14 @@ import {
   PUBLIC_SITE_COMPARE_EN_URL,
   PUBLIC_SITE_COMPARE_ZH_URL,
 } from "../config/constants.js";
-import {
-  repoSlug,
-  type RepoConfig,
-} from "../config/repos.js";
+import type { RepoConfig } from "../config/repos.js";
 import type { RepoAggregation } from "../models/cluster.js";
+
+function snapshotSection(lines: string[]): string {
+  // Keep delimiters unique even when issue text quotes them.
+  const body = lines.join("\n").replaceAll("<!-- READYOURUSERS:", "&lt;!-- READYOURUSERS:");
+  return `<!-- READYOURUSERS:START -->\n${body}\n<!-- READYOURUSERS:END -->`;
+}
 
 export function buildEnglishReadme(
   repo: string,
@@ -27,7 +30,6 @@ export function buildEnglishReadme(
   now: Date
 ): { section: string; fullPage: string } {
   const s: string[] = [];
-  s.push("<!-- READYOURUSERS:START -->");
   s.push("");
   s.push(`## Live snapshot — ${repoConfig.display_name}`);
   s.push("");
@@ -56,8 +58,7 @@ export function buildEnglishReadme(
     `*Based on public GitHub issues — signal, not census.*`
   );
   s.push("");
-  s.push("<!-- READYOURUSERS:END -->");
-  const section = s.join("\n");
+  const section = snapshotSection(s);
 
   const fullPage = `# ReadYourUsers
 
@@ -210,7 +211,6 @@ export function buildChineseReadme(
   now: Date
 ): { section: string; fullPage: string } {
   const s: string[] = [];
-  s.push("<!-- READYOURUSERS:START -->");
   s.push("");
   s.push(`## 实时快照 — ${repoConfig.display_name}`);
   s.push("");
@@ -239,8 +239,7 @@ export function buildChineseReadme(
     `*基于公开 GitHub Issues，代表需求信号而非全部用户声音。*`
   );
   s.push("");
-  s.push("<!-- READYOURUSERS:END -->");
-  const section = s.join("\n");
+  const section = snapshotSection(s);
 
   const fullPage = `# ReadYourUsers
 

@@ -1,5 +1,5 @@
-import { existsSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
+import { workspace } from "../workspace.js";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RepoConfig } from "../../src/config/repos.js";
@@ -223,7 +223,7 @@ describe("buildCrossProductSummary", () => {
 
 describe("writeCrossProductSummary", () => {
   it("skips missing repo aggregations and writes the latest summary artifact", async () => {
-    const root = mkdtempSync(resolve(tmpdir(), "ryu-cross-product-"));
+    const root = workspace();
     const dataDir = resolve(root, "data");
     const outputDir = resolve(root, "reports");
 
@@ -245,7 +245,7 @@ describe("writeCrossProductSummary", () => {
   });
 
   it("uses caller-provided repo configs during report generation", async () => {
-    const root = mkdtempSync(resolve(tmpdir(), "ryu-generate-cross-product-"));
+    const root = workspace();
     const dataDir = resolve(root, "data");
     const outputDir = resolve(root, "reports");
     const previousCwd = process.cwd();
@@ -365,5 +365,56 @@ describe("buildCrossProductSummaryWithLlm", () => {
       "org-product-a": ["documentation"],
       "org-product-b": [],
     });
+  });
+
+  it("blocks publication before writing reports when the theme provider rejects access", async () => {
+    vi.resetModules();
+    const denied = Object.assign(new Error("denied"), { status: 403 });
+    const callStructured = vi.fn().mockRejectedValue(denied);
+    vi.doMock("../../src/llm/client.js", () => ({ callStructured }));
+    const { generateCommand } = await import("../../src/commands/generate.js");
+    const root = workspace();
+    const config = resolve(root, "repos.json");
+    const outputDir = resolve(root, "reports");
+    writeJSON(config, { repos: configs });
+    writeJSON(resolve(root, "aggregated/openai-codex/clusters.json"), codexAggregation);
+    writeJSON(resolve(root, "aggregated/anthropics-claude-code/clusters.json"), baseAggregation);
+    const cwd = process.cwd();
+    const initialExit = process.exitCode;
+    try {
+      process.chdir(root);
+      await generateCommand(undefined, { config, dataDir: root, outputDir, llmThemes: true });
+      expect(process.exitCode).toBe(1);
+      expect(callStructured).toHaveBeenCalledOnce();
+      expect(existsSync(outputDir)).toBe(false);
+      expect(existsSync(resolve(root, "README.md"))).toBe(false);
+    } finally {
+      process.chdir(cwd);
+      process.exitCode = initialExit;
+    }
+  });
+
+  it("uses timestamp order and treats object keys as literal categories", () => {
+    const a = makeProduct("x/a", "A", ["constructor", "__proto__", "toString"]);
+    const b = makeProduct("x/b", "B", ["constructor", "__proto__"]);
+    a.aggregation.generated_at = "2026-04-02T23:00:00-05:00";
+    const summary = buildCrossProductSummary([a, b]);
+    expect(summary.sharedThemes.sort()).toEqual(["__proto__", "constructor"].sort());
+    expect(summary.uniqueThemes["x-a"]).toEqual(["tostring"]);
+    expect(summary.generatedAt).toBe(a.aggregation.generated_at);
+    expect(buildCrossProductSummary([]).products).toEqual([]);
+  });
+
+  it("deduplicates themes and ignores invented product names and single-product matches", async () => {
+    vi.resetModules();
+    vi.doMock("../../src/llm/client.js", () => ({
+      callStructured: vi.fn().mockResolvedValue({ shared_themes: [
+        { theme: " Shared ", products: ["A", "B"] }, { theme: "SHARED", products: ["A", "B"] },
+        { theme: "noise", products: ["A", "A", "unknown"] },
+      ] }),
+    }));
+    const { buildCrossProductSummaryWithLlm } = await import("../../src/pipeline/cross-product.js");
+    const inputs = [makeProduct("x/a", "A", ["docs"]), makeProduct("x/b", "B", ["perf"])];
+    expect((await buildCrossProductSummaryWithLlm(inputs)).sharedThemes).toEqual(["shared"]);
   });
 });

@@ -1,5 +1,5 @@
-import { existsSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync } from "node:fs";
+import { workspace } from "../workspace.js";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { generateCommand } from "../../src/commands/generate.js";
@@ -83,7 +83,7 @@ afterEach(() => {
 
 describe("generateCommand", () => {
   it("skips configured repos that do not have aggregated data when generating all reports", async () => {
-    const root = mkdtempSync(resolve(tmpdir(), "ryu-generate-command-"));
+    const root = workspace();
     const configPath = resolve(root, "config", "repos.json");
     const dataDir = resolve(root, "data");
     const outputDir = resolve(root, "reports");
@@ -115,7 +115,7 @@ describe("generateCommand", () => {
   });
 
   it("keeps explicit single-repo generate as a failure when aggregated data is missing", async () => {
-    const root = mkdtempSync(resolve(tmpdir(), "ryu-generate-command-single-"));
+    const root = workspace();
     const configPath = resolve(root, "config", "repos.json");
     const dataDir = resolve(root, "data");
     const outputDir = resolve(root, "reports");

@@ -35,7 +35,7 @@ export function buildObservatoryHomePage(
 
       return `<article class="repo-card">
         <div class="repo-card-head">
-          <h2><a href="./products/${product.slug}.html">${escapeHtml(product.displayName)}</a></h2>
+          <h2><a href="./products/${escapeHtml(product.slug)}.html">${escapeHtml(product.displayName)}</a></h2>
           <span>${formatDate(product.generatedAt)}</span>
         </div>
         <p>${escapeHtml(topNeed?.summary ?? "")}</p>
@@ -45,8 +45,8 @@ export function buildObservatoryHomePage(
           <span>${escapeHtml(product.dominantCategory ?? "—")}</span>
         </div>
         <div class="report-links">
-          <a href="./products/${product.slug}.html">${t.homeProductViewDetail}</a>
-          <a href="./latest/${product.slug}.html">${t.productLatestReport}</a>
+          <a href="./products/${escapeHtml(product.slug)}.html">${t.homeProductViewDetail}</a>
+          <a href="./latest/${escapeHtml(product.slug)}.html">${t.productLatestReport}</a>
           ${
             risingNeed
               ? `<span>${t.productRisingNeed}: ${escapeHtml(shortTitle(risingNeed.title, 42))} (${formatRisingScore(risingNeed.rising_score)})</span>`
@@ -118,7 +118,7 @@ export function buildObservatoryHomePage(
         </article>
         <article class="insight-card">
           <span class="insight-label">${t.compareProductsTitle}</span>
-          <h3>${visibleProducts[0]?.displayName ?? "—"}</h3>
+          <h3>${escapeHtml(visibleProducts[0]?.displayName ?? "—")}</h3>
           <p>${escapeHtml(visibleProducts[0]?.topNeed?.title ?? t.compareEmptyCopy)}</p>
         </article>
       </div>
@@ -153,7 +153,7 @@ export function buildObservatoryHomePage(
           <h2>${t.historyTitle}</h2>
           <ul class="link-list">
             ${recentWeeks
-              .map((week) => `<li><a href="./archive/index.html#${week}">${week}</a><span>${archiveWeeks.get(week)?.length ?? 0} ${t.reportsCount}</span></li>`)
+              .map((week) => `<li><a href="./archive/index.html#${escapeHtml(week)}">${escapeHtml(week)}</a><span>${archiveWeeks.get(week)?.length ?? 0} ${t.reportsCount}</span></li>`)
               .join("")}
           </ul>
         </section>

@@ -10,6 +10,7 @@ import { ThemeMatchSchema } from "../schemas/analysis.js";
 import { THEME_MATCH_SYSTEM_PROMPT, buildThemeMatchPrompt } from "../llm/prompts.js";
 import { AGGREGATION_MODEL } from "../config/constants.js";
 import { logger } from "../utils/logger.js";
+import { isFatalModelError } from "../utils/errors.js";
 
 export interface CrossProductInput {
   config: RepoConfig;
@@ -73,7 +74,7 @@ const CATEGORY_ALIASES: Record<string, string> = {
 
 function normalizeCategory(raw: string): string {
   const lower = raw.toLowerCase().trim();
-  return CATEGORY_ALIASES[lower] ?? lower;
+  return Object.hasOwn(CATEGORY_ALIASES, lower) ? CATEGORY_ALIASES[lower] : lower;
 }
 
 function dominantCategory(breakdown: Record<string, number>): string | null {
@@ -187,7 +188,7 @@ export function buildCrossProductSummary(
     generatedAt:
       products
         .map((product) => product.generatedAt)
-        .sort((left, right) => compareText(right, left))[0] ?? new Date(0).toISOString(),
+        .sort((left, right) => Date.parse(right) - Date.parse(left))[0] ?? new Date(0).toISOString(),
     products,
     hottestSignals,
     sharedThemes,
@@ -226,7 +227,11 @@ export async function buildCrossProductSummaryWithLlm(
     });
 
     // Replace the string-based shared themes with LLM results
-    const llmSharedThemes = result.shared_themes.map((t) => t.theme.toLowerCase());
+    const names = new Set(productNeeds.map(p => p.name));
+    const llmSharedThemes = [...new Set(result.shared_themes
+      .filter(t => new Set(t.products.filter(name => names.has(name))).size >= 2)
+      .map(t => t.theme.trim().toLowerCase()))];
+    if (!llmSharedThemes.length) return baseSummary;
     logger.info(`LLM found ${llmSharedThemes.length} shared themes`, {
       themes: llmSharedThemes.join(", "),
     });
@@ -254,6 +259,7 @@ export async function buildCrossProductSummaryWithLlm(
       uniqueThemes,
     };
   } catch (error) {
+    if (isFatalModelError(error)) throw error;
     logger.warn("LLM theme matching failed, falling back to string-based matching", {
       error: error instanceof Error ? error.message : String(error),
     });

@@ -1,3 +1,4 @@
+import { isoDate } from "../utils/dates.js";
 import type { IssueAnalysis } from "../models/analysis.js";
 
 /**
@@ -15,7 +16,9 @@ export function computeRisingScore(
   let previousWeek = 0;
 
   for (const a of analyses) {
+    if (!isoDate.safeParse(a.created_at).success) continue;
     const created = new Date(a.created_at);
+    if (created > now) continue;
     if (created >= oneWeekAgo) {
       currentWeek++;
     } else if (created >= twoWeeksAgo) {
