@@ -1,6 +1,8 @@
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
 import { Command } from "commander";
 import { describe, expect, it } from "vitest";
-import { parseDecimalInt, parseWorkerCount } from "../src/parse.js";
+import { parseDecimalInt, parseMaxAgeHours, parseWorkerCount } from "../src/parse.js";
 
 describe("parseDecimalInt", () => {
   it("parses in base 10", () => {
@@ -51,5 +53,47 @@ describe("parseWorkerCount", () => {
 
   it("parses decimal counts with leading zeros", () => {
     expect(parseWorkerCount("010")).toBe(10);
+  });
+});
+
+describe("parseMaxAgeHours", () => {
+  it.each([
+    ["0", 0],
+    ["0.5", 0.5],
+    [".25", 0.25],
+    ["24", 24],
+    [" 12.75 ", 12.75],
+  ])("accepts valid non-negative decimal %s", (input, expected) => {
+    expect(parseMaxAgeHours(input)).toBe(expected);
+  });
+
+  it.each(["", "   ", "-1", "-0.5", "24h", "12hours", "12px", "1.2.3", "NaN", "Infinity", "1e309", "1e2"])(
+    "rejects malformed or nonfinite input %j",
+    (input) => {
+      expect(() => parseMaxAgeHours(input)).toThrow("finite non-negative number");
+    }
+  );
+
+  it("keeps omitted --max-age-hours undefined and rejects malformed values in CLI generate and verify", () => {
+    const cmd = new Command().option("--max-age-hours <n>", "", parseMaxAgeHours);
+    cmd.parse([], { from: "user" });
+    expect(cmd.opts().maxAgeHours).toBeUndefined();
+
+    const cliEntry = resolve("src/cli.ts");
+    const tsxCli = resolve("node_modules", "tsx", "dist", "cli.mjs");
+
+    for (const subcommand of ["generate", "verify"]) {
+      const bad = spawnSync(process.execPath, [tsxCli, cliEntry, subcommand, "--max-age-hours", "24h"], {
+        encoding: "utf-8",
+      });
+      expect(bad.status).not.toBe(0);
+      expect(bad.stderr).toContain("finite non-negative number");
+
+      const neg = spawnSync(process.execPath, [tsxCli, cliEntry, subcommand, "--max-age-hours", "-5"], {
+        encoding: "utf-8",
+      });
+      expect(neg.status).not.toBe(0);
+      expect(neg.stderr).toContain("finite non-negative number");
+    }
   });
 });

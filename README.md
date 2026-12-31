@@ -71,6 +71,8 @@ npm run site:build
 npx tsx src/cli.ts verify --site-dir site --max-age-hours 24 --require-archive
 ```
 
+`--max-age-hours` accepts any finite non-negative number of hours (`>= 0`, including decimals such as `0.5`).
+
 ### Drill into a single product
 
 ```bash
