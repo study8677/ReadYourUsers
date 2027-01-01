@@ -83,6 +83,25 @@ export function applyInlineMarkdown(text: string): string {
   return html + escapeHtml(text.slice(start));
 }
 
+function splitTableRow(row: string): string[] {
+  const cells: string[] = [];
+  let current = "";
+  const inner = row.slice(1, -1);
+  for (let i = 0; i < inner.length; i += 1) {
+    if (inner[i] === "\\" && (inner[i + 1] === "|" || inner[i + 1] === "\\")) {
+      current += inner[i + 1];
+      i += 1;
+    } else if (inner[i] === "|") {
+      cells.push(current.trim());
+      current = "";
+    } else {
+      current += inner[i];
+    }
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
 export function markdownToHtml(markdown: string): string {
   const lines = markdown.split(/\r?\n/);
   const out: string[] = [];
@@ -116,7 +135,7 @@ export function markdownToHtml(markdown: string): string {
         i += 1;
       }
 
-      const rows = tableLines.map((row) => row.slice(1, -1).split(/(?<!\\)\|/).map((cell) => applyInlineMarkdown(cell.trim().replaceAll("\\|", "|"))));
+      const rows = tableLines.map((row) => splitTableRow(row).map((cell) => applyInlineMarkdown(cell)));
       const [header, , ...body] = rows;
       out.push(
         "<table><thead><tr>" +

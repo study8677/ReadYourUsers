@@ -28,12 +28,14 @@ const i18n = {
 } as const;
 
 /**
- * Make a plain-text value safe for one Markdown table cell: a literal pipe
- * would start a new column and a line break would end the row.
+ * Make a plain-text value safe for one Markdown table cell: literal backslashes
+ * and pipes are escaped so they round-trip unambiguously, and line breaks join
+ * with a single space.
  */
 export function escapeTableCell(value: string): string {
   return value
     .replace(/[^\S\r\n]*(?:\r\n|\r|\n)+\s*/g, " ")
+    .replace(/\\/g, "\\\\")
     .replace(/\|/g, "\\|");
 }
 

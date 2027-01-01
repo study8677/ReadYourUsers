@@ -48,6 +48,14 @@ describe("escapeTableCell", () => {
     expect(escapeTableCell("CSV | JSON")).toBe("CSV \\| JSON");
   });
 
+  it("escapes backslashes before pipes and at the end of a cell", () => {
+    expect(escapeTableCell("a|b")).toBe("a\\|b");
+    expect(escapeTableCell("a\\|b")).toBe("a\\\\\\|b");
+    expect(escapeTableCell("a\\\\|b")).toBe("a\\\\\\\\\\|b");
+    expect(escapeTableCell("a\\\\\\|b")).toBe("a\\\\\\\\\\\\\\|b");
+    expect(escapeTableCell("path\\")).toBe("path\\\\");
+  });
+
   it("joins embedded line breaks with a single space", () => {
     expect(escapeTableCell("first line\nsecond\r\n\r\n  third\rfourth")).toBe(
       "first line second third fourth"

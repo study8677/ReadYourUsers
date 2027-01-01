@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { applyInlineMarkdown, buildClusterCard, buildSignalCard, escapeHtml, formatDate,
   markdownToHtml, pageTemplate, scriptJSON } from "../../src/site/html.js";
+import { generateRankingTable, generateRisingTable } from "../../src/utils/markdown.js";
 import { cluster } from "../artifacts.js";
 
 it("rejects script data without a JSON representation", () => {
@@ -48,4 +49,68 @@ it("renders escaped table pipes, fenced code, headings and lists", () => {
   expect(html).toContain("<tr><td>x | y</td><td>&lt;b&gt;</td></tr>");
   expect(html).toContain("<ul><li>one</li><li>two</li></ul>");
   expect(html).toContain("<pre><code>&lt;hello&gt;</code></pre>");
+});
+
+it.each([0, 1, 2, 3])(
+  "round-trips generated table cells with %i backslashes before a pipe",
+  (backslashes) => {
+    const title = `a${"\\".repeat(backslashes)}|b`;
+    const category = `Import${"\\".repeat(backslashes)}|Export`;
+    const item = {
+      ...cluster,
+      title,
+      category,
+      demand_score: 4.5,
+      rising_score: 1.2,
+      volume: 3,
+      issue_urls: ["https://github.com/owner/repo/issues/42"],
+    };
+
+    const rankingHtml = markdownToHtml(generateRankingTable([item], 10, "en"));
+    const rankingCells = rankingHtml.match(/<td>[\s\S]*?<\/td>/g) ?? [];
+    expect(rankingCells).toEqual([
+      "<td>1</td>",
+      `<td>${escapeHtml(title)}</td>`,
+      "<td>3</td>",
+      "<td>4.5</td>",
+      `<td>${escapeHtml(category)}</td>`,
+      '<td><a href="https://github.com/owner/repo/issues/42">#42</a></td>',
+    ]);
+
+    const risingHtml = markdownToHtml(generateRisingTable([item], 5, "en"));
+    const risingCells = risingHtml.match(/<td>[\s\S]*?<\/td>/g) ?? [];
+    expect(risingCells).toEqual([
+      `<td>${escapeHtml(title)}</td>`,
+      "<td>1.2x</td>",
+      "<td>3</td>",
+      `<td>${escapeHtml(category)}</td>`,
+    ]);
+  }
+);
+
+it("round-trips trailing backslashes in generated tables and unescapes inline code pipes", () => {
+  for (const title of ["path\\", "path\\\\", "path\\\\\\"]) {
+    const html = markdownToHtml(
+      generateRankingTable(
+        [{ ...cluster, title, category: "Paths\\", demand_score: 2, volume: 1, issue_urls: ["https://github.com/owner/repo/issues/7"] }],
+        10,
+        "en"
+      )
+    );
+    const bodyCells = html.match(/<td>[\s\S]*?<\/td>/g) ?? [];
+    expect(bodyCells).toEqual([
+      "<td>1</td>",
+      `<td>${escapeHtml(title)}</td>`,
+      "<td>1</td>",
+      "<td>2.0</td>",
+      "<td>Paths\\</td>",
+      '<td><a href="https://github.com/owner/repo/issues/7">#7</a></td>',
+    ]);
+  }
+
+  const inline = markdownToHtml("| Key | Value |\n| --- | --- |\n| path\\\\ | `a \\| b` <tag> |");
+  expect(inline.match(/<td>[\s\S]*?<\/td>/g) ?? []).toEqual([
+    "<td>path\\</td>",
+    "<td><code>a | b</code> &lt;tag&gt;</td>",
+  ]);
 });
